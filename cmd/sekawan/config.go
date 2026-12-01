@@ -41,6 +41,7 @@ func messagesDBPath() string { return filepath.Join(homeDir(), "messages.db") }
 func qrPNGPath() string      { return filepath.Join(homeDir(), "qr.png") }
 func logPath() string        { return filepath.Join(homeDir(), "serve.log") }
 func tokenPath() string      { return filepath.Join(homeDir(), "token") }
+func mediaDir() string       { return filepath.Join(homeDir(), "media") }
 
 // loadOrCreateToken returns the shared secret used between the CLI and the
 // daemon. It protects the local API from other processes and web pages.

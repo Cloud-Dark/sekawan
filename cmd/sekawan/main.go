@@ -31,9 +31,14 @@ Session:
 
 Messaging:
   send --to <phone|jid> --text "..."   Send a text message
+  send --reply-to <id> --text "..."   Reply to a stored message (quoted, same chat)
   chats [--since today] [--groups]    Recent chats from the local message log
-  messages [--chat name|phone|jid] [--since today] [--until ...] [--search text] [--after id] [--limit 50]
-  listen [--for 60s] [--all]          Stream new messages as NDJSON
+  messages [--chat name|phone|jid] [--since today] [--until ...] [--search text]
+           [--type image,text] [--incoming] [--after id] [--limit 50]
+  listen [--for 60s] [--all] [--type image] [--chat name]
+                                      Stream new messages as NDJSON
+  media <id>                          Download a message's image/video/audio/document;
+                                      prints media_path
   contacts                            Contacts known to the session
   groups                              Groups this account has joined
   check <phone> [phone...]            Check whether numbers are on WhatsApp
@@ -45,6 +50,9 @@ Environment:
   SEKAWAN_HOME     Data directory (default: ~/.sekawan)
   SEKAWAN_ADDR     Daemon listen address (default: 127.0.0.1:7781)
   SEKAWAN_WEBHOOK  Optional URL that receives each incoming message as JSON
+  SEKAWAN_MEDIA    Incoming media types downloaded automatically: comma list,
+                   "all" or "none" (default: image)
+  SEKAWAN_MEDIA_MAX_MB  Size limit for automatic downloads (default: 16)
 `
 
 func main() {
@@ -77,6 +85,8 @@ func main() {
 		err = cmdMessages(args)
 	case "listen":
 		err = cmdListen(args)
+	case "media":
+		err = cmdMedia(args)
 	case "contacts":
 		err = cmdSimpleGet("/contacts")
 	case "groups":

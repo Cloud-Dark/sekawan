@@ -1,9 +1,14 @@
+<p align="center">
+  <img src="docs/img/header.svg" alt="Sekawan: Seira terhubung ke WhatsApp lewat whatsmeow" width="100%">
+</p>
+
 # Sekawan — Seira kontrol WhatsApp
 
 Sekawan adalah template skill + CLI kecil agar agen AI (Seira, Claude Code, dan
 sejenisnya) bisa terhubung ke akun WhatsApp kamu lewat
 [whatsmeow](https://github.com/tulir/whatsmeow): membaca chat, menganalisis,
-mendengarkan pesan masuk, dan mengirim pesan.
+mendengarkan pesan masuk, menganalisis gambar, dan mengirim atau membalas
+otomatis.
 
 ## Cara pakai (satu prompt)
 
@@ -21,6 +26,10 @@ Agen akan membaca [`AGENTS.md`](AGENTS.md), lalu:
    dimasukkan di WhatsApp > Perangkat tertaut > Tautkan perangkat,
 4. setelah tersambung: membaca, mencari, merangkum, mendengarkan, dan mengirim
    pesan atas persetujuanmu.
+
+<p align="center">
+  <img src="docs/img/setup-flow.svg" alt="Alur pasang dan pairing, termasuk jalur update whatsmeow saat gagal" width="100%">
+</p>
 
 Kalau pairing gagal karena whatsmeow usang, agen menjalankan script update yang
 menarik whatsmeow terbaru, build ulang, dan bila upstream tidak bisa diambil,
@@ -53,6 +62,8 @@ Folder [`skills/`](skills) berisi skill siap pasang:
 | `/sekawan-summarize-chat <nama/nomor> [periode]` | Rangkuman satu chat pribadi |
 | `/sekawan-search <kata> [in <chat>] [periode]` | Cari pesan |
 | `/sekawan-reply <nama/nomor> [instruksi]` | Buat draf balasan, kirim setelah disetujui |
+| `/sekawan-analyze-image <chat> [instruksi]` | Analisa gambar yang dikirim (foto tugas, struk, screenshot), balas setelah disetujui |
+| `/sekawan-autoreply setup\|once\|run\|list\|pause <aturan>` | Balas otomatis teks/gambar per aturan: allowlist, batas per jam, mode approve |
 
 Periode: `hari-ini`, `kemarin`, `minggu-ini`, `bulan-ini`, `24h`, `7d`, atau
 tanggal `2026-12-01`.
@@ -60,6 +71,36 @@ tanggal `2026-12-01`.
 Pasang di Seira: minta "pasang skill dari https://github.com/Cloud-Dark/sekawan/tree/main/skills".
 Pasang di Claude Code: `sh scripts/install-skills.sh` (Windows:
 `powershell -ExecutionPolicy Bypass -File scripts\install-skills.ps1`).
+
+## Auto-reply: contoh guru SD
+
+<p align="center">
+  <img src="docs/img/autoreply-flow.svg" alt="Murid mengirim foto tugas, Seira menganalisis dan membalas dengan mengutip fotonya" width="100%">
+</p>
+
+Murid mengirim foto PR ke WhatsApp guru; Seira melihat fotonya, memeriksa
+jawaban sesuai instruksi guru, lalu membalas di chat yang sama sambil mengutip
+foto tersebut. Cara memasang:
+
+```text
+/sekawan-connect
+/sekawan-autoreply setup koreksi tugas murid dari foto
+```
+
+Pilih template **Guru SD - koreksi tugas dari foto**, chat pribadi saja, dan
+mode `approve` untuk hari pertama (balasan jadi draf dulu). Setelah hasilnya
+pas, ubah ke `auto`. Seira lalu membuat automation tiap 2 menit; komputer harus
+tetap menyala. Pesan berisiko (minta uang, OTP, konten berbahaya) tidak
+dibalas dan dilaporkan ke guru, dan murid yang menulis "stop" tidak dibalas
+lagi.
+
+Yang membuat ini bisa:
+
+- daemon mengunduh gambar masuk otomatis ke `~/.sekawan/media/`
+  (`SEKAWAN_MEDIA=image` default; `all`, `none`, atau daftar seperti
+  `image,document`; batas `SEKAWAN_MEDIA_MAX_MB=16`),
+- `sekawan media <id>` mengunduh media pesan lama yang belum diunduh,
+- `sekawan send --reply-to <id> --text "..."` membalas sambil mengutip pesan.
 
 ## Isi repo
 
@@ -73,17 +114,13 @@ Pasang di Claude Code: `sh scripts/install-skills.sh` (Windows:
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Masalah umum dan solusinya |
 | [`prompts/`](prompts) | Prompt siap pakai: rangkuman harian, triase inbox, draf balasan |
 | [`skills/`](skills) | Skill slash-command (`/sekawan-summarize`, `/sekawan-listen`, ...) |
+| [`docs/img/`](docs/img) | Ilustrasi README (SVG) |
 
 ## Arsitektur singkat
 
-```
-agen (shell) ──> sekawan <cmd> ──HTTP 127.0.0.1:7781 + token──> sekawan serve (daemon)
-                                                                   │  whatsmeow
-                                                                   ├─> WhatsApp (multi-device)
-                                                                   ├─> ~/.sekawan/session.db   (sesi)
-                                                                   ├─> ~/.sekawan/messages.db  (log pesan)
-                                                                   └─> SEKAWAN_WEBHOOK (opsional)
-```
+<p align="center">
+  <img src="docs/img/architecture.svg" alt="Agen menjalankan CLI, CLI memanggil daemon lewat HTTP lokal, daemon memegang whatsmeow, log pesan, media dan sesi" width="100%">
+</p>
 
 Hanya daemon yang memegang koneksi WhatsApp; perintah lain cuma klien singkat,
 jadi agen tidak perlu menjaga shell tetap terbuka.

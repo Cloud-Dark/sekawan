@@ -245,15 +245,17 @@ func cmdSend(args []string) error {
 	fs := flag.NewFlagSet("send", flag.ExitOnError)
 	to := fs.String("to", "", "phone number (international format) or JID")
 	text := fs.String("text", "", "message text")
+	replyTo := fs.Int64("reply-to", 0, "quote this message id (from messages); --to defaults to its chat")
 	_ = fs.Parse(args)
-	if *to == "" || *text == "" {
-		return errors.New("usage: sekawan send --to <phone|jid> --text \"...\"")
+	if (*to == "" && *replyTo == 0) || *text == "" {
+		return errors.New("usage: sekawan send --to <phone|jid> --text \"...\"  or  sekawan send --reply-to <id> --text \"...\"")
 	}
 	if err := ensureDaemon(); err != nil {
 		return err
 	}
 	var raw json.RawMessage
-	if err := api(http.MethodPost, "/send", map[string]string{"to": *to, "text": *text}, &raw); err != nil {
+	body := map[string]any{"to": *to, "text": *text, "reply_to": *replyTo}
+	if err := api(http.MethodPost, "/send", body, &raw); err != nil {
 		return err
 	}
 	return printJSON(&raw)
@@ -295,6 +297,8 @@ func cmdMessages(args []string) error {
 	limit := fs.Int("limit", 50, "max messages")
 	search := fs.String("search", "", "only messages containing this text")
 	after := fs.Int64("after", 0, "only messages with id greater than this")
+	typ := fs.String("type", "", "only these types, comma-separated (text,image,video,voice,document,...)")
+	incoming := fs.Bool("incoming", false, "only messages from others")
 	_ = fs.Parse(args)
 	if err := ensureDaemon(); err != nil {
 		return err
@@ -316,6 +320,12 @@ func cmdMessages(args []string) error {
 	if *until != "" {
 		q.Set("until", *until)
 	}
+	if *typ != "" {
+		q.Set("type", *typ)
+	}
+	if *incoming {
+		q.Set("incoming", "1")
+	}
 	var raw json.RawMessage
 	if err := api(http.MethodGet, "/messages?"+q.Encode(), nil, &raw); err != nil {
 		return err
@@ -328,9 +338,21 @@ func cmdListen(args []string) error {
 	dur := fs.Duration("for", 0, "stop after this long (0 = run until interrupted)")
 	all := fs.Bool("all", false, "include messages sent by this account")
 	after := fs.Int64("after", -1, "start after this message id (default: only new messages)")
+	typ := fs.String("type", "", "only these types, comma-separated (e.g. image)")
+	chat := fs.String("chat", "", "only this chat: JID, phone number, or part of a name")
 	_ = fs.Parse(args)
 	if err := ensureDaemon(); err != nil {
 		return err
+	}
+	chatJID := ""
+	if *chat != "" {
+		var res struct {
+			Chat string `json:"chat"`
+		}
+		if err := api(http.MethodGet, "/resolve?chat="+url.QueryEscape(*chat), nil, &res); err != nil {
+			return err
+		}
+		chatJID = res.Chat
 	}
 	last := *after
 	if last < 0 {
@@ -354,6 +376,12 @@ func cmdListen(args []string) error {
 		q.Set("limit", "200")
 		if !*all {
 			q.Set("incoming", "1")
+		}
+		if *typ != "" {
+			q.Set("type", *typ)
+		}
+		if chatJID != "" {
+			q.Set("chat", chatJID)
 		}
 		var msgs []Message
 		if err := api(http.MethodGet, "/messages?"+q.Encode(), nil, &msgs); err != nil {
@@ -391,6 +419,24 @@ func cmdCheck(args []string) error {
 	}
 	var raw json.RawMessage
 	if err := api(http.MethodPost, "/check", map[string][]string{"phones": args}, &raw); err != nil {
+		return err
+	}
+	return printJSON(&raw)
+}
+
+func cmdMedia(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: sekawan media <message id>   (downloads the media and prints media_path)")
+	}
+	id, err := strconv.ParseInt(args[0], 10, 64)
+	if err != nil || id <= 0 {
+		return fmt.Errorf("invalid message id %q", args[0])
+	}
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	if err := api(http.MethodGet, "/media?id="+strconv.FormatInt(id, 10), nil, &raw); err != nil {
 		return err
 	}
 	return printJSON(&raw)

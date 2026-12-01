@@ -126,8 +126,9 @@ func (b *bridge) routes(token string, stop chan<- struct{}) http.Handler {
 
 	mux.HandleFunc("POST /send", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			To   string `json:"to"`
-			Text string `json:"text"`
+			To      string `json:"to"`
+			Text    string `json:"text"`
+			ReplyTo int64  `json:"reply_to"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
@@ -135,7 +136,7 @@ func (b *bridge) routes(token string, stop chan<- struct{}) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		m, err := b.sendText(ctx, req.To, req.Text)
+		m, err := b.sendText(ctx, req.To, req.Text, req.ReplyTo)
 		if err != nil {
 			writeErr(w, http.StatusBadGateway, err)
 			return
@@ -167,7 +168,7 @@ func (b *bridge) routes(token string, stop chan<- struct{}) http.Handler {
 
 	mux.HandleFunc("GET /messages", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		mq := messageQuery{Search: q.Get("search"), Incoming: q.Get("incoming") == "1"}
+		mq := messageQuery{Search: q.Get("search"), Incoming: q.Get("incoming") == "1", Types: splitList(q.Get("type"))}
 		mq.Limit, _ = strconv.Atoi(q.Get("limit"))
 		mq.After, _ = strconv.ParseInt(q.Get("after"), 10, 64)
 		var err error
@@ -187,6 +188,22 @@ func (b *bridge) routes(token string, stop chan<- struct{}) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, msgs)
+	})
+
+	mux.HandleFunc("GET /media", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
+		if err != nil || id <= 0 {
+			writeErr(w, http.StatusBadRequest, errors.New("id must be a message id from /messages"))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+		defer cancel()
+		m, err := b.fetchMedia(ctx, id)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, m)
 	})
 
 	mux.HandleFunc("GET /resolve", func(w http.ResponseWriter, r *http.Request) {
@@ -385,4 +402,15 @@ func (b *bridge) resolveChat(q string) (string, error) {
 	}
 	sort.Strings(names)
 	return "", fmt.Errorf("%q matches several chats, be more specific: %s", q, strings.Join(names, "; "))
+}
+
+// splitList parses a comma-separated query value into trimmed, non-empty items.
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(strings.ToLower(p)); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

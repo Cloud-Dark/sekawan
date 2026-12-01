@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 
@@ -23,6 +24,13 @@ type Message struct {
 	Text      string    `json:"text,omitempty"`
 	Timestamp time.Time `json:"timestamp"`
 	Source    string    `json:"source"`
+	// MediaPath is set once the media of an image/video/audio/document
+	// message has been downloaded to the data directory.
+	MediaPath string `json:"media_path,omitempty"`
+	Mimetype  string `json:"mimetype,omitempty"`
+
+	// raw is the serialized waE2E.Message, kept for media download and quoting.
+	raw []byte
 }
 
 // Chat summarises one conversation from the local log.
@@ -62,6 +70,9 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_chat_ts ON messages(chat, ts);
 CREATE INDEX IF NOT EXISTS messages_ts ON messages(ts);`)
+	if err == nil {
+		err = migrateMessages(db)
+	}
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -69,13 +80,86 @@ CREATE INDEX IF NOT EXISTS messages_ts ON messages(ts);`)
 	return &msgStore{db: db}, nil
 }
 
+// migrateMessages adds columns introduced after the first release.
+func migrateMessages(db *sql.DB) error {
+	rows, err := db.Query("PRAGMA table_info(messages)")
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for rows.Next() {
+		var (
+			cid     int
+			name    string
+			ctype   string
+			notnull int
+			dflt    sql.NullString
+			pk      int
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		have[name] = true
+	}
+	rows.Close()
+	for _, col := range []struct{ name, def string }{
+		{"media_path", "TEXT NOT NULL DEFAULT ''"},
+		{"mimetype", "TEXT NOT NULL DEFAULT ''"},
+		{"raw", "BLOB"},
+	} {
+		if !have[col.name] {
+			if _, err := db.Exec("ALTER TABLE messages ADD COLUMN " + col.name + " " + col.def); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = db.Exec("CREATE INDEX IF NOT EXISTS messages_type ON messages(type)")
+	return err
+}
+
+const messageColumns = "id, message_id, chat, chat_name, sender, sender_alt, push_name, from_me, is_group, type, text, ts, source, media_path, mimetype"
+
+type rowScanner interface{ Scan(dest ...any) error }
+
+func scanMessage(r rowScanner, extra ...any) (Message, error) {
+	var m Message
+	var ts int64
+	dest := append([]any{&m.ID, &m.MessageID, &m.Chat, &m.ChatName, &m.Sender, &m.SenderAlt, &m.PushName, &m.FromMe, &m.IsGroup, &m.Type, &m.Text, &ts, &m.Source, &m.MediaPath, &m.Mimetype}, extra...)
+	if err := r.Scan(dest...); err != nil {
+		return m, err
+	}
+	m.Timestamp = time.Unix(ts, 0)
+	return m, nil
+}
+
+// Get returns one message by local id, including its raw payload.
+func (s *msgStore) Get(id int64) (*Message, error) {
+	var raw []byte
+	m, err := scanMessage(s.db.QueryRow("SELECT "+messageColumns+", raw FROM messages WHERE id = ?", id), &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.New("no message with this id in the local log")
+	}
+	if err != nil {
+		return nil, err
+	}
+	m.raw = raw
+	return &m, nil
+}
+
+// SetMedia records where the downloaded media of a message was saved.
+func (s *msgStore) SetMedia(id int64, path string) error {
+	_, err := s.db.Exec("UPDATE messages SET media_path = ? WHERE id = ?", path, id)
+	return err
+}
+
 // Insert stores a message and returns it with its row id. Duplicates (same
 // chat and message id, e.g. from history sync) are ignored and return ok=false.
 func (s *msgStore) Insert(m *Message) (bool, error) {
 	res, err := s.db.Exec(`INSERT OR IGNORE INTO messages
-		(message_id, chat, chat_name, sender, sender_alt, push_name, from_me, is_group, type, text, ts, source)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.MessageID, m.Chat, m.ChatName, m.Sender, m.SenderAlt, m.PushName, m.FromMe, m.IsGroup, m.Type, m.Text, m.Timestamp.Unix(), m.Source)
+		(message_id, chat, chat_name, sender, sender_alt, push_name, from_me, is_group, type, text, ts, source, media_path, mimetype, raw)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		m.MessageID, m.Chat, m.ChatName, m.Sender, m.SenderAlt, m.PushName, m.FromMe, m.IsGroup, m.Type, m.Text, m.Timestamp.Unix(), m.Source, m.MediaPath, m.Mimetype, m.raw)
 	if err != nil {
 		return false, err
 	}
@@ -95,6 +179,7 @@ type messageQuery struct {
 	Incoming bool
 	Since    time.Time
 	Until    time.Time
+	Types    []string
 }
 
 // timeWindow appends ts filters for a [since, until) window to a WHERE list.
@@ -128,11 +213,17 @@ func (s *msgStore) Query(q messageQuery) ([]Message, error) {
 	if q.Incoming {
 		where = append(where, "from_me = 0")
 	}
+	if len(q.Types) > 0 {
+		where = append(where, "type IN (?"+strings.Repeat(",?", len(q.Types)-1)+")")
+		for _, t := range q.Types {
+			args = append(args, t)
+		}
+	}
 	where, args = timeWindow("ts", q.Since, q.Until, where, args)
 	if q.Limit <= 0 || q.Limit > 1000 {
 		q.Limit = 50
 	}
-	query := "SELECT id, message_id, chat, chat_name, sender, sender_alt, push_name, from_me, is_group, type, text, ts, source FROM messages"
+	query := "SELECT " + messageColumns + " FROM messages"
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -150,12 +241,10 @@ func (s *msgStore) Query(q messageQuery) ([]Message, error) {
 	defer rows.Close()
 	out := []Message{}
 	for rows.Next() {
-		var m Message
-		var ts int64
-		if err := rows.Scan(&m.ID, &m.MessageID, &m.Chat, &m.ChatName, &m.Sender, &m.SenderAlt, &m.PushName, &m.FromMe, &m.IsGroup, &m.Type, &m.Text, &ts, &m.Source); err != nil {
+		m, err := scanMessage(rows)
+		if err != nil {
 			return nil, err
 		}
-		m.Timestamp = time.Unix(ts, 0)
 		out = append(out, m)
 	}
 	return out, rows.Err()

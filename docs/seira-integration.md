@@ -43,6 +43,22 @@ instructions. Write the largest "id" you saw back to ~/.sekawan/last_seen_id.
 While a conversation is active: `sekawan listen --for 2m` streams new incoming
 messages as NDJSON and exits, printing the id to resume from.
 
+## 4. Auto-reply rules
+
+The `sekawan-autoreply` skill combines the pull setup with replies. `setup`
+writes a rule to `~/.sekawan/autoreply/<rule>.md`, sets its cursor to the
+newest message, and creates an automation that runs every 2 minutes:
+
+```text
+Run /sekawan-autoreply once <rule>
+```
+
+Each run reads `sekawan messages --after <cursor> --incoming --type <types>`,
+filters by the rule's chats, rate limit and opt-outs, looks at images through
+`media_path`, and replies with `sekawan send --reply-to <id>` (or drafts the
+reply in `approve` mode). Pause the rule with `/sekawan-autoreply pause <rule>`
+and pause the automation as well.
+
 ## Keeping the daemon alive across reboots
 
 Any `sekawan` command starts the daemon, so a scheduled automation keeps it

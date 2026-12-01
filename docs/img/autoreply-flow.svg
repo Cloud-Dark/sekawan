@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
+  <title id="title">Contoh auto-reply: guru SD dan foto tugas murid</title>
+  <desc id="desc">Murid mengirim foto tugas lewat WhatsApp. Daemon Sekawan mengunduh gambarnya. Automation Seira tiap dua menit menjalankan sekawan-autoreply once. Pesan disaring (chat pribadi saja, maksimal lima per jam, permintaan berhenti dihormati), gambar dianalisis sesuai instruksi guru, lalu balasan dikirim mengutip foto tersebut. Pesan berisiko tidak dibalas dan diteruskan ke guru. Setiap pesan dicatat di log dan cursor.</desc>
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#17140F" stroke-opacity=".07"/>
+    </pattern>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#17140F"/>
+    </marker>
+    <style>
+      .disp{font-family:'Bricolage Grotesque','Archivo','Segoe UI Variable Display','Segoe UI','Helvetica Neue',sans-serif}
+      .mono{font-family:'JetBrains Mono','SFMono-Regular','Cascadia Mono',Consolas,monospace}
+      .ink{fill:#17140F}
+      .card{fill:#FBF9F4;stroke:#17140F;stroke-width:1.5}
+      .num{font-size:12px;letter-spacing:1.6px}
+      .h{font-size:17px;font-weight:800}
+      .s{font-size:12.5px;fill-opacity:.72}
+      .chat{font-size:12.5px}
+    </style>
+  </defs>
+
+  <rect width="1280" height="640" fill="#F3EFE6"/>
+  <rect width="1280" height="640" fill="url(#grid)"/>
+  <rect x=".75" y=".75" width="1278.5" height="638.5" fill="none" stroke="#17140F" stroke-width="1.5"/>
+
+  <rect x="64" y="44" width="10" height="10" fill="#C6F24E" stroke="#17140F" stroke-width="1.5"/>
+  <text x="84" y="54" class="mono ink" font-size="13" letter-spacing="2.6">03 — AUTO-REPLY &amp; ANALISA GAMBAR</text>
+  <line x1="64" y1="72" x2="1216" y2="72" stroke="#17140F" stroke-width="1.5"/>
+  <text x="62" y="118" class="disp ink" font-size="34" font-weight="800" letter-spacing="-1">Murid kirim foto tugas, Seira yang membalas.</text>
+
+  <!-- phone -->
+  <rect x="80" y="160" width="330" height="440" rx="28" class="ink"/>
+  <rect x="72" y="152" width="330" height="440" rx="28" fill="#FBF9F4" stroke="#17140F" stroke-width="1.5"/>
+  <rect x="88" y="168" width="298" height="52" rx="12" class="ink"/>
+  <circle cx="114" cy="194" r="13" fill="#2FBF8F"/>
+  <text x="114" y="199" class="disp" font-size="13" font-weight="800" fill="#17140F" text-anchor="middle">R</text>
+  <text x="136" y="191" class="disp" font-size="14" font-weight="800" fill="#F3EFE6">Raka · Kelas 3B</text>
+  <text x="136" y="208" class="mono" font-size="10.5" letter-spacing="1" fill="#F3EFE6" fill-opacity=".65">CHAT PRIBADI</text>
+
+  <!-- student photo bubble (incoming, left) -->
+  <rect x="96" y="238" width="200" height="164" rx="10" fill="#F3EFE6" stroke="#17140F" stroke-width="1.5"/>
+  <rect x="106" y="248" width="180" height="112" rx="4" fill="#FBF9F4" stroke="#17140F" stroke-width="1.2"/>
+  <g class="mono ink" font-size="12">
+    <text x="118" y="272">1)  24 + 13 = 37</text>
+    <text x="118" y="294">2)  45 − 18 = 33</text>
+    <text x="118" y="316">3)   6 × 4 = 24</text>
+  </g>
+  <path d="M118 340h150" stroke="#17140F" stroke-opacity=".25" stroke-width="1.2"/>
+  <path d="M264 262l4 4l8 -9" stroke="#2FBF8F" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+  <path d="M264 312l4 4l8 -9" stroke="#2FBF8F" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+  <text x="106" y="380" class="disp ink chat">Bu, ini PR matematika saya</text>
+  <text x="286" y="394" class="mono ink" font-size="9.5" fill-opacity=".55" text-anchor="end">07.12</text>
+
+  <!-- auto reply bubble (outgoing, right, quoted) -->
+  <rect x="134" y="420" width="252" height="156" rx="10" fill="#C6F24E" stroke="#17140F" stroke-width="1.5"/>
+  <rect x="146" y="430" width="228" height="34" rx="4" fill="#FBF9F4" fill-opacity=".7" stroke="#17140F" stroke-opacity=".4"/>
+  <rect x="146" y="430" width="4" height="34" fill="#2FBF8F"/>
+  <text x="158" y="444" class="disp ink" font-size="10.5" font-weight="800">Raka</text>
+  <text x="158" y="458" class="disp ink" font-size="10.5" fill-opacity=".7">Foto · Bu, ini PR matematika saya</text>
+  <g class="disp ink chat">
+    <text x="146" y="484" font-size="11" font-weight="800">[Balasan otomatis Bu Sari]</text>
+    <text x="146" y="503">Hebat Raka! No. 1 dan 3 benar.</text>
+    <text x="146" y="521">No. 2 coba hitung lagi: 45 − 18,</text>
+    <text x="146" y="539">mulai dari satuan: 5 − 8 perlu</text>
+    <text x="146" y="557">pinjam dari puluhan ya. Semangat!</text>
+  </g>
+  <text x="374" y="570" class="mono ink" font-size="9.5" fill-opacity=".6" text-anchor="end">07.14 ✓✓</text>
+
+  <!-- connector phone -> steps -->
+  <g stroke="#17140F" stroke-width="2" fill="none">
+    <path d="M296 300H430V197H458" stroke-dasharray="7 5" marker-end="url(#arr)"/>
+    <path d="M952 502V588H440V500H388" stroke-dasharray="7 5" marker-end="url(#arr)"/>
+  </g>
+  <text x="362" y="290" class="mono ink" font-size="11" letter-spacing="1.4" text-anchor="middle">MASUK</text>
+  <text x="640" y="580" class="mono ink" font-size="11" letter-spacing="1.4" text-anchor="middle">BALASAN TERKIRIM KE MURID</text>
+
+  <!-- steps: two columns -->
+  <g class="disp ink">
+    <!-- col A -->
+    <rect x="466" y="160" width="360" height="86" class="ink"/>
+    <rect x="460" y="154" width="360" height="86" class="card"/>
+    <text x="476" y="178" class="mono num">01 · DAEMON</text>
+    <text x="476" y="203" class="h">Foto diunduh otomatis</text>
+    <text x="476" y="224" class="s">SEKAWAN_MEDIA=image → ~/.sekawan/media/</text>
+
+    <rect x="466" y="268" width="360" height="86" class="ink"/>
+    <rect x="460" y="262" width="360" height="86" class="card"/>
+    <text x="476" y="286" class="mono num">02 · AUTOMATION SEIRA</text>
+    <text x="476" y="311" class="h">Tiap 2 menit</text>
+    <text x="476" y="332" class="s">/sekawan-autoreply once koreksi-tugas</text>
+
+    <rect x="466" y="376" width="360" height="86" class="ink"/>
+    <rect x="460" y="370" width="360" height="86" class="card"/>
+    <text x="476" y="394" class="mono num">03 · SARING</text>
+    <text x="476" y="419" class="h">Chat pribadi, maks 5/jam</text>
+    <text x="476" y="440" class="s">"stop" dihormati · grup tidak dibalas</text>
+
+    <rect x="466" y="484" width="360" height="86" class="ink"/>
+    <rect x="460" y="478" width="360" height="86" fill="#C6F24E" stroke="#17140F" stroke-width="1.5"/>
+    <text x="476" y="502" class="mono num">04 · ANALISA</text>
+    <text x="476" y="527" class="h">Periksa sesuai instruksi guru</text>
+    <text x="476" y="548" font-size="12.5" fill-opacity=".8">puji yang benar, beri petunjuk, bukan jawaban</text>
+
+    <!-- col B -->
+    <path d="M1018 154L1086 196L1018 238L950 196Z" fill="#FBF9F4" stroke="#17140F" stroke-width="1.5"/>
+    <text x="1018" y="201" class="mono num" text-anchor="middle">AMAN?</text>
+
+    <rect x="878" y="290" width="160" height="96" class="ink"/>
+    <rect x="872" y="284" width="160" height="96" class="card"/>
+    <text x="886" y="306" class="mono num">05 · YA</text>
+    <text x="886" y="330" class="h">Kirim balasan</text>
+    <text x="886" y="350" class="s">send --reply-to</text>
+    <text x="886" y="367" class="s">mengutip fotonya</text>
+
+    <rect x="1062" y="290" width="160" height="96" class="ink"/>
+    <rect x="1056" y="284" width="160" height="96" class="card" stroke-dasharray="5 4"/>
+    <text x="1070" y="306" class="mono num">05 · TIDAK</text>
+    <text x="1070" y="330" class="h">Lapor ke guru</text>
+    <text x="1070" y="350" class="s">bahaya, minta uang,</text>
+    <text x="1070" y="367" class="s">di luar tujuan</text>
+
+    <rect x="878" y="422" width="344" height="86" class="ink"/>
+    <rect x="872" y="416" width="344" height="86" class="card"/>
+    <text x="888" y="440" class="mono num">06 · CATAT</text>
+    <text x="888" y="465" class="h">Log + cursor per pesan</text>
+    <text x="888" y="486" class="s">tidak pernah membalas dua kali</text>
+  </g>
+
+  <g stroke="#17140F" stroke-width="2" fill="none">
+    <line x1="640" y1="240" x2="640" y2="260" marker-end="url(#arr)"/>
+    <line x1="640" y1="348" x2="640" y2="368" marker-end="url(#arr)"/>
+    <line x1="640" y1="456" x2="640" y2="476" marker-end="url(#arr)"/>
+    <path d="M820 521H852V196H948" marker-end="url(#arr)"/>
+    <path d="M990 220V282" marker-end="url(#arr)"/>
+    <path d="M1046 220V246H1136V282" marker-end="url(#arr)"/>
+    <line x1="952" y1="380" x2="952" y2="414" marker-end="url(#arr)"/>
+    <line x1="1136" y1="380" x2="1136" y2="414" marker-end="url(#arr)"/>
+  </g>
+
+  <text x="1216" y="618" text-anchor="end" class="mono ink" font-size="11.5" letter-spacing=".6" fill-opacity=".7">Mode "approve": balasan jadi draft dulu, dikirim setelah guru setuju.</text>
+</svg>

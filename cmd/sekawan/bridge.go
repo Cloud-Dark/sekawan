@@ -70,6 +70,7 @@ type bridge struct {
 	container *sqlstore.Container
 	msgs      *msgStore
 	webhook   string
+	media     mediaPolicy
 
 	mu         sync.Mutex
 	client     *whatsmeow.Client
@@ -93,6 +94,7 @@ func newBridge(ctx context.Context) (*bridge, error) {
 		container:  container,
 		msgs:       msgs,
 		webhook:    os.Getenv("SEKAWAN_WEBHOOK"),
+		media:      loadMediaPolicy(),
 		pairing:    PairingState{State: "idle", UpdatedAt: time.Now()},
 		groupNames: map[string]string{},
 		startedAt:  time.Now(),
@@ -330,6 +332,13 @@ func (b *bridge) recordMessage(evt *events.Message, source string) {
 		Timestamp: evt.Info.Timestamp,
 		Source:    source,
 	}
+	if raw, err := proto.Marshal(evt.Message); err == nil {
+		m.raw = raw
+	}
+	part := mediaOf(evt.Message)
+	if part != nil {
+		m.Mimetype = part.mimetype
+	}
 	if !evt.Info.SenderAlt.IsEmpty() {
 		m.SenderAlt = evt.Info.SenderAlt.ToNonAD().String()
 	}
@@ -343,9 +352,27 @@ func (b *bridge) recordMessage(evt *events.Message, source string) {
 		log.Printf("store message: %v", err)
 		return
 	}
-	if inserted && source == "live" && !m.FromMe && b.webhook != "" {
-		go b.postWebhook(m)
+	if !inserted || source != "live" || m.FromMe {
+		return
 	}
+	autoDownload := part != nil && b.media.wants(m.Type, part.length)
+	if !autoDownload && b.webhook == "" {
+		return
+	}
+	go func() {
+		if autoDownload {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			if got, err := b.fetchMedia(ctx, m.ID); err != nil {
+				log.Printf("auto-download media for message %d: %v", m.ID, err)
+			} else {
+				m.MediaPath = got.MediaPath
+			}
+			cancel()
+		}
+		if b.webhook != "" {
+			b.postWebhook(m)
+		}
+	}()
 }
 
 func (b *bridge) recordHistory(evt *events.HistorySync) {
@@ -391,14 +418,29 @@ func (b *bridge) postWebhook(m *Message) {
 	}
 }
 
-// sendText sends a text message and records it in the local log.
-func (b *bridge) sendText(ctx context.Context, to, text string) (*Message, error) {
+// sendText sends a text message and records it in the local log. When
+// replyTo is a local message id, the text quotes that message and "to" may be
+// empty (the quoted message's chat is used).
+func (b *bridge) sendText(ctx context.Context, to, text string, replyTo int64) (*Message, error) {
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("text is empty")
+	}
+	var quoted *Message
+	if replyTo > 0 {
+		var err error
+		if quoted, err = b.msgs.Get(replyTo); err != nil {
+			return nil, fmt.Errorf("reply-to message %d: %w", replyTo, err)
+		}
+		if strings.TrimSpace(to) == "" {
+			to = quoted.Chat
+		}
 	}
 	jid, err := parseRecipient(to)
 	if err != nil {
 		return nil, err
+	}
+	if quoted != nil && quoted.Chat != jid.String() {
+		return nil, fmt.Errorf("reply-to message %d belongs to chat %s, not %s", replyTo, quoted.Chat, jid)
 	}
 	cli := b.cli()
 	if cli.Store.ID == nil {
@@ -407,7 +449,14 @@ func (b *bridge) sendText(ctx context.Context, to, text string) (*Message, error
 	if !cli.IsConnected() {
 		return nil, errors.New("not connected to WhatsApp yet; check status")
 	}
-	resp, err := cli.SendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(text)})
+	out := &waE2E.Message{Conversation: proto.String(text)}
+	if quoted != nil {
+		out = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+			Text:        proto.String(text),
+			ContextInfo: quoteContext(quoted, cli.Store.ID.ToNonAD().String()),
+		}}
+	}
+	resp, err := cli.SendMessage(ctx, jid, out)
 	if err != nil {
 		return nil, err
 	}
@@ -429,6 +478,23 @@ func (b *bridge) sendText(ctx context.Context, to, text string) (*Message, error
 		log.Printf("store sent message: %v", err)
 	}
 	return m, nil
+}
+
+// quoteContext builds the ContextInfo that makes a message a reply to q.
+func quoteContext(q *Message, self string) *waE2E.ContextInfo {
+	participant := q.Sender
+	if q.FromMe {
+		participant = self
+	}
+	qm := &waE2E.Message{}
+	if len(q.raw) == 0 || proto.Unmarshal(q.raw, qm) != nil {
+		qm = &waE2E.Message{Conversation: proto.String(q.Text)}
+	}
+	return &waE2E.ContextInfo{
+		StanzaID:      proto.String(q.MessageID),
+		Participant:   proto.String(participant),
+		QuotedMessage: qm,
+	}
 }
 
 // parseRecipient accepts a full JID or a phone number in international format.

@@ -13,9 +13,10 @@ the CLI is a thin client of the same routes.
 | GET | `/status` | | `version`, `pid`, `data_dir`, `logged_in`, `connected`, `jid`, `push_name`, `messages_stored`, `webhook_enabled`, `pairing` |
 | POST | `/login` | `{"method":"phone","phone":"62812..."}` or `{"method":"qr"}` | `pairing` state: `state`, `code` or `qr_png`/`qr_text`, `expires_at` |
 | POST | `/logout` | | `{"ok":true}` |
-| POST | `/send` | `{"to":"62812... or JID","text":"..."}` | the stored message |
+| POST | `/send` | `{"to":"62812... or JID","text":"...","reply_to":42}`; `reply_to` (optional, local id) quotes that message, and `to` may then be omitted | the stored message |
 | GET | `/chats` | `limit` (default 30), `since`, `until`, `groups=1` | `[{chat, name, is_group, count, last_at, last_text}]`; `count` and `last_text` cover only the window |
-| GET | `/messages` | `chat` (number, JID or part of a name), `search`, `after` (id), `since`, `until`, `limit` (default 50, max 1000), `incoming=1` | messages, oldest first |
+| GET | `/messages` | `chat` (number, JID or part of a name), `search`, `after` (id), `since`, `until`, `limit` (default 50, max 1000), `incoming=1`, `type` (comma list, e.g. `image,document`) | messages, oldest first |
+| GET | `/media` | `id` (local message id) | the message with `media_path` after downloading its media (2 min timeout); returns at once if already downloaded |
 | GET | `/resolve` | `chat` | `{chat, name}` for a number, JID or name; error lists candidates when ambiguous |
 | GET | `/contacts` | | `[{jid, full_name, first_name, push_name, business_name}]` |
 | GET | `/groups` | | `[{jid, name, participants}]` |
@@ -33,10 +34,18 @@ Use the last `id` you saw to page forward without gaps.
 `hari-ini`, `kemarin`, `minggu-ini`, `bulan-ini`), `24h`, `7d`, a date
 `2026-12-01` (the whole day), RFC 3339, or Unix seconds. `until` is exclusive.
 
+Message fields: `id`, `message_id`, `chat`, `chat_name`, `sender`,
+`sender_alt`, `push_name`, `from_me`, `is_group`, `type`, `text`, `timestamp`,
+`source`, and for media `mimetype` and `media_path` (set once downloaded).
+Incoming live media matching `SEKAWAN_MEDIA` (default `image`) and below
+`SEKAWAN_MEDIA_MAX_MB` (default 16) is downloaded automatically to
+`~/.sekawan/media/`.
+
 ## Webhook
 
 If `SEKAWAN_WEBHOOK` is set when the daemon starts, each new incoming live
-message (not history, not your own) is POSTed there:
+message (not history, not your own) is POSTed there, after its media (if
+wanted) has been downloaded, so `media_path` is already set:
 
 ```json
 {"event": "message", "message": {"id": 42, "chat": "6281...@s.whatsapp.net", "text": "..."}}

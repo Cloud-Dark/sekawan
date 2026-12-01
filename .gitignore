@@ -1,0 +1,9 @@
+bin/
+third_party/
+*.bak
+*.db
+*.db-shm
+*.db-wal
+qr.png
+token
+serve.log

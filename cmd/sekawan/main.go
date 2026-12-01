@@ -1,0 +1,95 @@
+// Command sekawan is a small WhatsApp bridge for AI agents, built on whatsmeow.
+//
+// A background daemon ("sekawan serve") owns the single WhatsApp connection and
+// exposes a token-protected HTTP API on 127.0.0.1. Every other subcommand is a
+// thin client of that API, so an agent can pair, send, read and listen with
+// short-lived shell commands.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+const usage = `sekawan - WhatsApp bridge for AI agents (whatsmeow)
+
+Usage:
+  sekawan <command> [flags]
+
+Daemon:
+  start                 Start the background daemon (no-op if already running)
+  stop                  Stop the background daemon
+  serve                 Run the daemon in the foreground
+  doctor                Print environment, versions and session state as JSON
+
+Session:
+  status                Connection and pairing state
+  login --phone 628xx   Pair with a pairing code (enter it in WhatsApp > Linked devices)
+  login --qr            Pair with a QR code (PNG written to the data dir)
+  login --wait 3m       Block until pairing finishes (use after login)
+  logout                Unlink this device from WhatsApp
+
+Messaging:
+  send --to <phone|jid> --text "..."   Send a text message
+  chats [--limit 30]                  Recent chats from the local message log
+  messages [--chat jid] [--limit 50] [--search text] [--after id]
+  listen [--for 60s] [--all]          Stream new messages as NDJSON
+  contacts                            Contacts known to the session
+  groups                              Groups this account has joined
+  check <phone> [phone...]            Check whether numbers are on WhatsApp
+
+Environment:
+  SEKAWAN_HOME     Data directory (default: ~/.sekawan)
+  SEKAWAN_ADDR     Daemon listen address (default: 127.0.0.1:7781)
+  SEKAWAN_WEBHOOK  Optional URL that receives each incoming message as JSON
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	cmd, args := os.Args[1], os.Args[2:]
+	var err error
+	switch cmd {
+	case "serve":
+		err = cmdServe(args)
+	case "start":
+		err = cmdStart(args)
+	case "stop":
+		err = cmdStop(args)
+	case "doctor":
+		err = cmdDoctor(args)
+	case "status":
+		err = cmdStatus(args)
+	case "login":
+		err = cmdLogin(args)
+	case "logout":
+		err = cmdLogout(args)
+	case "send":
+		err = cmdSend(args)
+	case "chats":
+		err = cmdChats(args)
+	case "messages":
+		err = cmdMessages(args)
+	case "listen":
+		err = cmdListen(args)
+	case "contacts":
+		err = cmdSimpleGet("/contacts")
+	case "groups":
+		err = cmdSimpleGet("/groups")
+	case "check":
+		err = cmdCheck(args)
+	case "version", "--version", "-v":
+		fmt.Println(versionString())
+	case "help", "--help", "-h":
+		fmt.Print(usage)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}

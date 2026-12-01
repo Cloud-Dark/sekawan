@@ -1,0 +1,375 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"strconv"
+	"time"
+)
+
+// api calls the local daemon and decodes the JSON response into out (if non-nil).
+func api(method, path string, body, out any) error {
+	token, err := loadOrCreateToken()
+	if err != nil {
+		return err
+	}
+	var rd io.Reader
+	if body != nil {
+		buf, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(buf)
+	}
+	req, err := http.NewRequest(method, "http://"+listenAddr()+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Sekawan-Token", token)
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode >= 300 {
+		var e apiError
+		if json.Unmarshal(data, &e) == nil && e.Error != "" {
+			return errors.New(e.Error)
+		}
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, bytes.TrimSpace(data))
+	}
+	if out == nil {
+		return nil
+	}
+	if raw, ok := out.(*json.RawMessage); ok {
+		*raw = data
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+func daemonRunning() bool {
+	var st statusResponse
+	return api(http.MethodGet, "/status", nil, &st) == nil
+}
+
+// ensureDaemon starts the daemon in the background when it is not running.
+func ensureDaemon() error {
+	if daemonRunning() {
+		return nil
+	}
+	return startDaemon()
+}
+
+func startDaemon() error {
+	if _, err := ensureHome(); err != nil {
+		return err
+	}
+	if _, err := loadOrCreateToken(); err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	logFile, err := os.OpenFile(logPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer logFile.Close()
+	cmd := exec.Command(exe, "serve")
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+	cmd.Env = os.Environ()
+	detach(cmd)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start daemon: %w", err)
+	}
+	_ = cmd.Process.Release()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if daemonRunning() {
+			return nil
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return fmt.Errorf("daemon did not come up within 20s; see %s", logPath())
+}
+
+func printJSON(v any) error {
+	if raw, ok := v.(*json.RawMessage); ok {
+		_, err := os.Stdout.Write(bytes.TrimSpace(*raw))
+		fmt.Println()
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+func cmdStart(args []string) error {
+	if daemonRunning() {
+		fmt.Println(`{"ok": true, "already_running": true}`)
+		return nil
+	}
+	if err := startDaemon(); err != nil {
+		return err
+	}
+	return cmdStatus(nil)
+}
+
+func cmdStop(args []string) error {
+	if !daemonRunning() {
+		fmt.Println(`{"ok": true, "running": false}`)
+		return nil
+	}
+	if err := api(http.MethodPost, "/shutdown", nil, nil); err != nil {
+		return err
+	}
+	for i := 0; i < 30 && daemonRunning(); i++ {
+		time.Sleep(200 * time.Millisecond)
+	}
+	fmt.Println(`{"ok": true, "running": false}`)
+	return nil
+}
+
+func cmdDoctor(args []string) error {
+	report := map[string]any{
+		"version":          versionString(),
+		"data_dir":         homeDir(),
+		"listen_addr":      listenAddr(),
+		"session_db_found": fileExists(sessionDBPath()),
+		"daemon_running":   false,
+	}
+	var st statusResponse
+	if err := api(http.MethodGet, "/status", nil, &st); err == nil {
+		report["daemon_running"] = true
+		report["status"] = st
+	} else {
+		report["daemon_error"] = err.Error()
+	}
+	return printJSON(report)
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+func cmdStatus(args []string) error {
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	if err := api(http.MethodGet, "/status", nil, &raw); err != nil {
+		return err
+	}
+	return printJSON(&raw)
+}
+
+func cmdLogin(args []string) error {
+	fs := flag.NewFlagSet("login", flag.ExitOnError)
+	phone := fs.String("phone", "", "phone number in international format, e.g. 6281234567890 (pairing code)")
+	useQR := fs.Bool("qr", false, "pair with a QR code instead of a pairing code")
+	wait := fs.Duration("wait", 0, "wait up to this long for pairing to finish, e.g. 3m")
+	_ = fs.Parse(args)
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	if *phone != "" || *useQR {
+		method := "qr"
+		if *phone != "" {
+			method = "phone"
+		}
+		var st PairingState
+		if err := api(http.MethodPost, "/login", map[string]string{"method": method, "phone": *phone}, &st); err != nil {
+			return err
+		}
+		if err := printJSON(st); err != nil {
+			return err
+		}
+	} else if *wait == 0 {
+		return errors.New("use --phone <number>, --qr, or --wait <duration>")
+	}
+	if *wait == 0 {
+		return nil
+	}
+	deadline := time.Now().Add(*wait)
+	for {
+		var st statusResponse
+		if err := api(http.MethodGet, "/status", nil, &st); err != nil {
+			return err
+		}
+		if st.LoggedIn && st.Connected {
+			return printJSON(map[string]any{"state": "connected", "jid": st.JID, "push_name": st.PushName})
+		}
+		switch st.Pairing.State {
+		case "timeout", "error":
+			_ = printJSON(st.Pairing)
+			return fmt.Errorf("pairing %s: %s", st.Pairing.State, st.Pairing.Error)
+		}
+		if time.Now().After(deadline) {
+			_ = printJSON(st.Pairing)
+			return errors.New("still waiting for pairing; run `sekawan login --wait 3m` again")
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func cmdLogout(args []string) error {
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	if err := api(http.MethodPost, "/logout", nil, nil); err != nil {
+		return err
+	}
+	fmt.Println(`{"ok": true}`)
+	return nil
+}
+
+func cmdSend(args []string) error {
+	fs := flag.NewFlagSet("send", flag.ExitOnError)
+	to := fs.String("to", "", "phone number (international format) or JID")
+	text := fs.String("text", "", "message text")
+	_ = fs.Parse(args)
+	if *to == "" || *text == "" {
+		return errors.New("usage: sekawan send --to <phone|jid> --text \"...\"")
+	}
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	if err := api(http.MethodPost, "/send", map[string]string{"to": *to, "text": *text}, &raw); err != nil {
+		return err
+	}
+	return printJSON(&raw)
+}
+
+func cmdChats(args []string) error {
+	fs := flag.NewFlagSet("chats", flag.ExitOnError)
+	limit := fs.Int("limit", 30, "max chats")
+	_ = fs.Parse(args)
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	if err := api(http.MethodGet, "/chats?limit="+strconv.Itoa(*limit), nil, &raw); err != nil {
+		return err
+	}
+	return printJSON(&raw)
+}
+
+func cmdMessages(args []string) error {
+	fs := flag.NewFlagSet("messages", flag.ExitOnError)
+	chat := fs.String("chat", "", "chat JID or phone number")
+	limit := fs.Int("limit", 50, "max messages")
+	search := fs.String("search", "", "only messages containing this text")
+	after := fs.Int64("after", 0, "only messages with id greater than this")
+	_ = fs.Parse(args)
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	q := url.Values{}
+	q.Set("limit", strconv.Itoa(*limit))
+	if *chat != "" {
+		q.Set("chat", *chat)
+	}
+	if *search != "" {
+		q.Set("search", *search)
+	}
+	if *after > 0 {
+		q.Set("after", strconv.FormatInt(*after, 10))
+	}
+	var raw json.RawMessage
+	if err := api(http.MethodGet, "/messages?"+q.Encode(), nil, &raw); err != nil {
+		return err
+	}
+	return printJSON(&raw)
+}
+
+func cmdListen(args []string) error {
+	fs := flag.NewFlagSet("listen", flag.ExitOnError)
+	dur := fs.Duration("for", 0, "stop after this long (0 = run until interrupted)")
+	all := fs.Bool("all", false, "include messages sent by this account")
+	after := fs.Int64("after", -1, "start after this message id (default: only new messages)")
+	_ = fs.Parse(args)
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	last := *after
+	if last < 0 {
+		var latest []Message
+		if err := api(http.MethodGet, "/messages?limit=1", nil, &latest); err != nil {
+			return err
+		}
+		last = 0
+		if len(latest) > 0 {
+			last = latest[0].ID
+		}
+	}
+	var deadline time.Time
+	if *dur > 0 {
+		deadline = time.Now().Add(*dur)
+	}
+	enc := json.NewEncoder(os.Stdout)
+	for {
+		q := url.Values{}
+		q.Set("after", strconv.FormatInt(last, 10))
+		q.Set("limit", "200")
+		if !*all {
+			q.Set("incoming", "1")
+		}
+		var msgs []Message
+		if err := api(http.MethodGet, "/messages?"+q.Encode(), nil, &msgs); err != nil {
+			return err
+		}
+		for _, m := range msgs {
+			_ = enc.Encode(m)
+			last = m.ID
+		}
+		if !deadline.IsZero() && time.Now().After(deadline) {
+			fmt.Fprintf(os.Stderr, "listen finished; resume with --after %d\n", last)
+			return nil
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func cmdSimpleGet(path string) error {
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	if err := api(http.MethodGet, path, nil, &raw); err != nil {
+		return err
+	}
+	return printJSON(&raw)
+}
+
+func cmdCheck(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: sekawan check <phone> [phone...]")
+	}
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	if err := api(http.MethodPost, "/check", map[string][]string{"phones": args}, &raw); err != nil {
+		return err
+	}
+	return printJSON(&raw)
+}

@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -142,23 +144,41 @@ func (b *bridge) routes(token string, stop chan<- struct{}) http.Handler {
 	})
 
 	mux.HandleFunc("GET /chats", func(w http.ResponseWriter, r *http.Request) {
-		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		chats, err := b.msgs.Chats(limit)
+		q := r.URL.Query()
+		cq := chatQuery{GroupsOnly: q.Get("groups") == "1"}
+		cq.Limit, _ = strconv.Atoi(q.Get("limit"))
+		var err error
+		if cq.Since, cq.Until, err = windowFromQuery(q.Get("since"), q.Get("until")); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		chats, err := b.msgs.Chats(cq)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
+		}
+		for i := range chats {
+			if chats[i].Name == "" && chats[i].IsGroup {
+				chats[i].Name = b.groupName(chats[i].Chat)
+			}
 		}
 		writeJSON(w, http.StatusOK, chats)
 	})
 
 	mux.HandleFunc("GET /messages", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		mq := messageQuery{Chat: q.Get("chat"), Search: q.Get("search"), Incoming: q.Get("incoming") == "1"}
+		mq := messageQuery{Search: q.Get("search"), Incoming: q.Get("incoming") == "1"}
 		mq.Limit, _ = strconv.Atoi(q.Get("limit"))
 		mq.After, _ = strconv.ParseInt(q.Get("after"), 10, 64)
-		if mq.Chat != "" {
-			if jid, err := parseRecipient(mq.Chat); err == nil {
-				mq.Chat = jid.String()
+		var err error
+		if mq.Since, mq.Until, err = windowFromQuery(q.Get("since"), q.Get("until")); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		if c := q.Get("chat"); c != "" {
+			if mq.Chat, err = b.resolveChat(c); err != nil {
+				writeErr(w, http.StatusNotFound, err)
+				return
 			}
 		}
 		msgs, err := b.msgs.Query(mq)
@@ -167,6 +187,15 @@ func (b *bridge) routes(token string, stop chan<- struct{}) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, msgs)
+	})
+
+	mux.HandleFunc("GET /resolve", func(w http.ResponseWriter, r *http.Request) {
+		jid, err := b.resolveChat(r.URL.Query().Get("chat"))
+		if err != nil {
+			writeErr(w, http.StatusNotFound, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"chat": jid, "name": b.groupName(jid)})
 	})
 
 	mux.HandleFunc("GET /contacts", func(w http.ResponseWriter, r *http.Request) {
@@ -296,4 +325,64 @@ func (b *bridge) status() statusResponse {
 	}
 	st.Messages, _ = b.msgs.Count()
 	return st
+}
+
+func windowFromQuery(sinceSpec, untilSpec string) (time.Time, time.Time, error) {
+	now := time.Now()
+	since, until, err := parsePeriod(sinceSpec, now)
+	if err != nil {
+		return since, until, err
+	}
+	if untilSpec != "" {
+		if until, err = parseUntil(untilSpec, now); err != nil {
+			return since, until, err
+		}
+	}
+	return since, until, nil
+}
+
+// resolveChat accepts a JID, a phone number, or part of a chat or group name.
+func (b *bridge) resolveChat(q string) (string, error) {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return "", errors.New("chat is empty")
+	}
+	if strings.Contains(q, "@") || strings.Trim(q, "+0123456789 -") == "" {
+		jid, err := parseRecipient(q)
+		if err != nil {
+			return "", err
+		}
+		return jid.String(), nil
+	}
+	matches, err := b.msgs.ChatsNamed(q)
+	if err != nil {
+		return "", err
+	}
+	lq := strings.ToLower(q)
+	b.mu.Lock()
+	for jid, name := range b.groupNames {
+		if strings.Contains(strings.ToLower(name), lq) {
+			matches[jid] = name
+		}
+	}
+	b.mu.Unlock()
+	for jid, name := range matches {
+		if strings.EqualFold(name, q) {
+			return jid, nil
+		}
+	}
+	if len(matches) == 1 {
+		for jid := range matches {
+			return jid, nil
+		}
+	}
+	if len(matches) == 0 {
+		return "", fmt.Errorf("no chat or group named like %q; see `sekawan chats` or `sekawan groups`", q)
+	}
+	names := make([]string, 0, len(matches))
+	for jid, name := range matches {
+		names = append(names, fmt.Sprintf("%s (%s)", name, jid))
+	}
+	sort.Strings(names)
+	return "", fmt.Errorf("%q matches several chats, be more specific: %s", q, strings.Join(names, "; "))
 }

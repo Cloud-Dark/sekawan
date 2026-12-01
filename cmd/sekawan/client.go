@@ -262,12 +262,26 @@ func cmdSend(args []string) error {
 func cmdChats(args []string) error {
 	fs := flag.NewFlagSet("chats", flag.ExitOnError)
 	limit := fs.Int("limit", 30, "max chats")
+	since := fs.String("since", "", "only activity since: today, yesterday, week, month, 24h, 7d, 2026-12-01")
+	until := fs.String("until", "", "only activity before this time (same formats as --since)")
+	groups := fs.Bool("groups", false, "only group chats")
 	_ = fs.Parse(args)
 	if err := ensureDaemon(); err != nil {
 		return err
 	}
+	q := url.Values{}
+	q.Set("limit", strconv.Itoa(*limit))
+	if *since != "" {
+		q.Set("since", *since)
+	}
+	if *until != "" {
+		q.Set("until", *until)
+	}
+	if *groups {
+		q.Set("groups", "1")
+	}
 	var raw json.RawMessage
-	if err := api(http.MethodGet, "/chats?limit="+strconv.Itoa(*limit), nil, &raw); err != nil {
+	if err := api(http.MethodGet, "/chats?"+q.Encode(), nil, &raw); err != nil {
 		return err
 	}
 	return printJSON(&raw)
@@ -275,7 +289,9 @@ func cmdChats(args []string) error {
 
 func cmdMessages(args []string) error {
 	fs := flag.NewFlagSet("messages", flag.ExitOnError)
-	chat := fs.String("chat", "", "chat JID or phone number")
+	chat := fs.String("chat", "", "chat JID, phone number, or part of a chat/group name")
+	since := fs.String("since", "", "only messages since: today, yesterday, week, month, 24h, 7d, 2026-12-01")
+	until := fs.String("until", "", "only messages before this time (same formats as --since)")
 	limit := fs.Int("limit", 50, "max messages")
 	search := fs.String("search", "", "only messages containing this text")
 	after := fs.Int64("after", 0, "only messages with id greater than this")
@@ -293,6 +309,12 @@ func cmdMessages(args []string) error {
 	}
 	if *after > 0 {
 		q.Set("after", strconv.FormatInt(*after, 10))
+	}
+	if *since != "" {
+		q.Set("since", *since)
+	}
+	if *until != "" {
+		q.Set("until", *until)
 	}
 	var raw json.RawMessage
 	if err := api(http.MethodGet, "/messages?"+q.Encode(), nil, &raw); err != nil {

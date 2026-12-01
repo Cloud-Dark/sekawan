@@ -127,7 +127,10 @@ with code 2 — then follow "When whatsmeow changes its API" below.
 | --- | --- |
 | Connection state | `sekawan status` |
 | Recent chats (name, last message, count) | `sekawan chats --limit 30` |
+| Chats active today / groups only | `sekawan chats --since today` / `sekawan chats --groups --since week` |
 | Read a chat | `sekawan messages --chat 6281234567890 --limit 50` |
+| Read a chat or group by name | `sekawan messages --chat "keluarga besar" --since today` |
+| Messages in a period | `sekawan messages --since yesterday` / `--since 2026-12-01` / `--since 7d --until today` |
 | Search all messages | `sekawan messages --search "invoice"` |
 | New messages since a point | `sekawan messages --after <id>` |
 | Listen live for a while | `sekawan listen --for 60s` (NDJSON, one message per line) |
@@ -145,6 +148,13 @@ sender behind a `@lid` id), `push_name`, `from_me`, `is_group`, `type`
 (`text`, `image`, `video`, `voice`, `audio`, `document`, `sticker`, `location`,
 `contact`, `reaction`, `poll`, `edit`, `revoke`), `text`, `timestamp`, `source`
 (`live`, `history`, `sent`).
+
+`--chat` takes a number, a JID, or part of a chat/group name (case-insensitive).
+If a name matches several chats, the error lists them; ask the owner which one.
+
+Periods for `--since`/`--until`: `today`/`hari-ini`, `yesterday`/`kemarin`,
+`week`/`minggu-ini`, `month`/`bulan-ini`, `24h`, `7d`, `2026-12-01` (that whole
+day), RFC 3339, or Unix seconds. Times use the daemon machine's time zone.
 
 The daemon only records messages while it runs. It must stay running to
 "listen"; after a reboot any `sekawan` command starts it again.
@@ -166,6 +176,31 @@ See `docs/seira-integration.md` for ready-made setups and `prompts/` for task
 prompts (daily summary, inbox triage, reply drafting).
 
 The full HTTP API (for MCP servers or other tools) is in `docs/api.md`.
+
+## Phase 5 — Install the slash-command skills (optional)
+
+`skills/` holds ready-made skills. Offer them to the owner after pairing.
+
+| Skill | Use |
+| --- | --- |
+| `sekawan-connect` | Install, pair, re-pair, recover |
+| `sekawan-listen [duration] [filter]` | Listen to incoming messages and analyse them |
+| `sekawan-summarize [period]` | Summary of all chats (default today) |
+| `sekawan-summarize-group <group> [period]` | Summary of one group, e.g. `Keluarga hari-ini` or `Keluarga:kemarin` |
+| `sekawan-summarize-chat <name/number> [period]` | Summary of one personal chat |
+| `sekawan-search <keyword> [in <chat>] [period]` | Search messages |
+| `sekawan-reply <name/number> [instruction]` | Draft a reply, send only after approval |
+
+Install:
+
+- **Seira:** import each folder from GitHub, e.g.
+  `https://github.com/Cloud-Dark/sekawan/tree/main/skills/sekawan-summarize`.
+- **Claude Code and similar:** `sh scripts/install-skills.sh` or
+  `powershell -ExecutionPolicy Bypass -File scripts\install-skills.ps1`
+  (copies to `~/.claude/skills`; pass another directory as the argument /
+  `-Target`).
+
+Skill names cannot contain `:`; a period goes in the argument instead.
 
 ## Rules you must follow
 
@@ -208,4 +243,5 @@ cmd/sekawan/        Go source: CLI, daemon, HTTP API, message log
 scripts/            install and whatsmeow update scripts (PowerShell + sh)
 docs/               API reference, Seira integration, troubleshooting
 prompts/            Ready-to-use prompts for common WhatsApp tasks
+skills/             Slash-command skills (SKILL.md per folder)
 ```

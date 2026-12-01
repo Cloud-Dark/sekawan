@@ -93,6 +93,21 @@ type messageQuery struct {
 	After    int64
 	Limit    int
 	Incoming bool
+	Since    time.Time
+	Until    time.Time
+}
+
+// timeWindow appends ts filters for a [since, until) window to a WHERE list.
+func timeWindow(col string, since, until time.Time, where []string, args []any) ([]string, []any) {
+	if !since.IsZero() {
+		where = append(where, col+" >= ?")
+		args = append(args, since.Unix())
+	}
+	if !until.IsZero() {
+		where = append(where, col+" < ?")
+		args = append(args, until.Unix())
+	}
+	return where, args
 }
 
 func (s *msgStore) Query(q messageQuery) ([]Message, error) {
@@ -113,6 +128,7 @@ func (s *msgStore) Query(q messageQuery) ([]Message, error) {
 	if q.Incoming {
 		where = append(where, "from_me = 0")
 	}
+	where, args = timeWindow("ts", q.Since, q.Until, where, args)
 	if q.Limit <= 0 || q.Limit > 1000 {
 		q.Limit = 50
 	}
@@ -145,16 +161,36 @@ func (s *msgStore) Query(q messageQuery) ([]Message, error) {
 	return out, rows.Err()
 }
 
-func (s *msgStore) Chats(limit int) ([]Chat, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 30
+type chatQuery struct {
+	Limit      int
+	Since      time.Time
+	Until      time.Time
+	GroupsOnly bool
+}
+
+// Chats lists conversations with activity in the window, most recent first.
+// Count and last_text are computed over the window only.
+func (s *msgStore) Chats(q chatQuery) ([]Chat, error) {
+	if q.Limit <= 0 || q.Limit > 500 {
+		q.Limit = 30
 	}
-	rows, err := s.db.Query(`
-SELECT m.chat,
-       COALESCE((SELECT chat_name FROM messages n WHERE n.chat = m.chat AND n.chat_name != '' ORDER BY ts DESC LIMIT 1), ''),
-       MAX(m.is_group), COUNT(*), MAX(m.ts),
-       (SELECT text FROM messages t WHERE t.chat = m.chat ORDER BY ts DESC, id DESC LIMIT 1)
-FROM messages m GROUP BY m.chat ORDER BY MAX(m.ts) DESC LIMIT ?`, limit)
+	where, args := timeWindow("ts", q.Since, q.Until, nil, nil)
+	if q.GroupsOnly {
+		where = append(where, "is_group = 1")
+	}
+	filter := "1=1"
+	if len(where) > 0 {
+		filter = strings.Join(where, " AND ")
+	}
+	query := `
+WITH w AS (SELECT * FROM messages WHERE ` + filter + `)
+SELECT w.chat,
+       COALESCE((SELECT chat_name FROM messages n WHERE n.chat = w.chat AND n.chat_name != '' ORDER BY ts DESC LIMIT 1), ''),
+       MAX(w.is_group), COUNT(*), MAX(w.ts),
+       (SELECT text FROM w t WHERE t.chat = w.chat ORDER BY ts DESC, id DESC LIMIT 1)
+FROM w GROUP BY w.chat ORDER BY MAX(w.ts) DESC LIMIT ?`
+	args = append(args, q.Limit)
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -168,6 +204,25 @@ FROM messages m GROUP BY m.chat ORDER BY MAX(m.ts) DESC LIMIT ?`, limit)
 		}
 		c.LastAt = time.Unix(ts, 0)
 		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ChatsNamed returns chats whose recorded name contains name (case-insensitive).
+func (s *msgStore) ChatsNamed(name string) (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT chat, chat_name FROM messages
+		WHERE chat_name != '' AND chat_name LIKE ? GROUP BY chat`, "%"+name+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var jid, n string
+		if err := rows.Scan(&jid, &n); err != nil {
+			return nil, err
+		}
+		out[jid] = n
 	}
 	return out, rows.Err()
 }

@@ -31,12 +31,15 @@ Session:
 
 Messaging:
   send --to <phone|jid> --text "..."   Send a text message
-  chats [--limit 30]                  Recent chats from the local message log
-  messages [--chat jid] [--limit 50] [--search text] [--after id]
+  chats [--since today] [--groups]    Recent chats from the local message log
+  messages [--chat name|phone|jid] [--since today] [--until ...] [--search text] [--after id] [--limit 50]
   listen [--for 60s] [--all]          Stream new messages as NDJSON
   contacts                            Contacts known to the session
   groups                              Groups this account has joined
   check <phone> [phone...]            Check whether numbers are on WhatsApp
+
+Time formats for --since/--until: today, yesterday, week, month, 24h, 7d,
+2026-12-01 (whole day), RFC 3339, or Unix seconds.
 
 Environment:
   SEKAWAN_HOME     Data directory (default: ~/.sekawan)

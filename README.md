@@ -40,6 +40,27 @@ bin/sekawan listen --for 60s
 
 Semua perintah: `bin/sekawan help`.
 
+## Skill slash-command
+
+Folder [`skills/`](skills) berisi skill siap pasang:
+
+| Skill | Fungsi |
+| --- | --- |
+| `/sekawan-connect` | Install, pairing, sambung ulang |
+| `/sekawan-listen [durasi] [filter]` | Dengarkan pesan masuk dan analisis (urgensi, perlu dibalas, indikasi penipuan) |
+| `/sekawan-summarize [periode]` | Rangkuman semua chat (default hari ini) |
+| `/sekawan-summarize-group <nama grup> [periode]` | Rangkuman satu grup, mis. `Keluarga hari-ini` atau `Keluarga:kemarin` |
+| `/sekawan-summarize-chat <nama/nomor> [periode]` | Rangkuman satu chat pribadi |
+| `/sekawan-search <kata> [in <chat>] [periode]` | Cari pesan |
+| `/sekawan-reply <nama/nomor> [instruksi]` | Buat draf balasan, kirim setelah disetujui |
+
+Periode: `hari-ini`, `kemarin`, `minggu-ini`, `bulan-ini`, `24h`, `7d`, atau
+tanggal `2026-12-01`.
+
+Pasang di Seira: minta "pasang skill dari https://github.com/Cloud-Dark/sekawan/tree/main/skills".
+Pasang di Claude Code: `sh scripts/install-skills.sh` (Windows:
+`powershell -ExecutionPolicy Bypass -File scripts\install-skills.ps1`).
+
 ## Isi repo
 
 | Path | Isi |
@@ -51,6 +72,7 @@ Semua perintah: `bin/sekawan help`.
 | [`docs/seira-integration.md`](docs/seira-integration.md) | Cara Seira mendengarkan WhatsApp terus-menerus (webhook / jadwal) |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Masalah umum dan solusinya |
 | [`prompts/`](prompts) | Prompt siap pakai: rangkuman harian, triase inbox, draf balasan |
+| [`skills/`](skills) | Skill slash-command (`/sekawan-summarize`, `/sekawan-listen`, ...) |
 
 ## Arsitektur singkat
 

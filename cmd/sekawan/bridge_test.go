@@ -88,8 +88,71 @@ func TestMsgStore(t *testing.T) {
 	if len(found) != 1 {
 		t.Fatalf("search: %+v", found)
 	}
-	chats, _ := s.Chats(10)
+	chats, _ := s.Chats(chatQuery{Limit: 10})
 	if len(chats) != 1 || chats[0].Count != 2 || chats[0].Name != "Budi" || chats[0].LastText != "balasan" {
 		t.Fatalf("chats: %+v", chats)
+	}
+}
+
+func TestTimeWindowAndNames(t *testing.T) {
+	s, err := openMsgStore(filepath.Join(t.TempDir(), "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	now := time.Now()
+	old := now.Add(-48 * time.Hour)
+	for _, m := range []*Message{
+		{MessageID: "1", Chat: "1@g.us", ChatName: "Keluarga Besar", IsGroup: true, Sender: "a", Type: "text", Text: "lama", Timestamp: old, Source: "live"},
+		{MessageID: "2", Chat: "1@g.us", ChatName: "Keluarga Besar", IsGroup: true, Sender: "a", Type: "text", Text: "baru", Timestamp: now, Source: "live"},
+		{MessageID: "3", Chat: "62811@s.whatsapp.net", ChatName: "Budi", Sender: "b", Type: "text", Text: "dm lama", Timestamp: old, Source: "live"},
+	} {
+		if _, err := s.Insert(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since, _, _ := parsePeriod("today", now)
+	msgs, _ := s.Query(messageQuery{Chat: "1@g.us", Since: since})
+	if len(msgs) != 1 || msgs[0].Text != "baru" {
+		t.Fatalf("today filter: %+v", msgs)
+	}
+	chats, _ := s.Chats(chatQuery{Since: since})
+	if len(chats) != 1 || chats[0].Count != 1 || chats[0].LastText != "baru" {
+		t.Fatalf("chats today: %+v", chats)
+	}
+	groups, _ := s.Chats(chatQuery{GroupsOnly: true})
+	if len(groups) != 1 || groups[0].Count != 2 {
+		t.Fatalf("groups only: %+v", groups)
+	}
+	named, _ := s.ChatsNamed("keluarga")
+	if named["1@g.us"] != "Keluarga Besar" || len(named) != 1 {
+		t.Fatalf("ChatsNamed: %+v", named)
+	}
+}
+
+func TestParsePeriod(t *testing.T) {
+	now := time.Date(2026, 12, 1, 15, 30, 0, 0, time.Local)
+	mid := time.Date(2026, 12, 1, 0, 0, 0, 0, time.Local)
+	cases := []struct {
+		spec         string
+		since, until time.Time
+	}{
+		{"today", mid, time.Time{}},
+		{"hari-ini", mid, time.Time{}},
+		{"kemarin", mid.AddDate(0, 0, -1), mid},
+		{"week", mid.AddDate(0, 0, -6), time.Time{}},
+		{"bulan-ini", mid, time.Time{}},
+		{"24h", now.Add(-24 * time.Hour), time.Time{}},
+		{"7d", now.Add(-7 * 24 * time.Hour), time.Time{}},
+		{"2026-11-30", mid.AddDate(0, 0, -1), mid},
+	}
+	for _, c := range cases {
+		since, until, err := parsePeriod(c.spec, now)
+		if err != nil || !since.Equal(c.since) || !until.Equal(c.until) {
+			t.Fatalf("%s: got (%v, %v, %v)", c.spec, since, until, err)
+		}
+	}
+	if _, _, err := parsePeriod("besok lusa", now); err == nil {
+		t.Fatal("expected error for unknown spec")
 	}
 }

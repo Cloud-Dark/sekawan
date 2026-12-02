@@ -48,6 +48,10 @@ Group & contact management:
   group-participants --group <jid|name> --action add|remove|promote|demote
                       --phone <num>[,<num>...]
                                       Add, remove, promote or demote group members
+  group-photo-get --group <jid|name> --out <file.jpg>
+                                      Download a group's current photo
+  group-photo-set --group <jid|name> --file <photo.jpg> | --remove
+                                      Set or remove a group's photo
   block --phone <num>                 Block a contact (account-wide)
   unblock --phone <num>               Unblock a contact
 
@@ -105,6 +109,10 @@ func main() {
 		err = cmdGroupMembers(args)
 	case "group-participants":
 		err = cmdGroupParticipants(args)
+	case "group-photo-get":
+		err = cmdGroupPhotoGet(args)
+	case "group-photo-set":
+		err = cmdGroupPhotoSet(args)
 	case "block":
 		err = cmdBlock(true, args)
 	case "unblock":

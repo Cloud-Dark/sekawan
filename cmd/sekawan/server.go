@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -326,6 +327,65 @@ func (b *bridge) routes(token string, stop chan<- struct{}) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("GET /groups/photo", func(w http.ResponseWriter, r *http.Request) {
+		groupJID, err := b.resolveChat(r.URL.Query().Get("group"))
+		if err != nil {
+			writeErr(w, http.StatusNotFound, err)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		data, err := b.getGroupPhoto(ctx, groupJID)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err)
+			return
+		}
+		if data == nil {
+			writeErr(w, http.StatusNotFound, errors.New("group has no photo set"))
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	})
+
+	mux.HandleFunc("POST /groups/photo", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Group       string `json:"group"`
+			ImageBase64 string `json:"image_base64"`
+			Remove      bool   `json:"remove"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		groupJID, err := b.resolveChat(req.Group)
+		if err != nil {
+			writeErr(w, http.StatusNotFound, err)
+			return
+		}
+		var avatar []byte
+		if !req.Remove {
+			if req.ImageBase64 == "" {
+				writeErr(w, http.StatusBadRequest, errors.New("image_base64 is required unless remove is true"))
+				return
+			}
+			avatar, err = base64.StdEncoding.DecodeString(req.ImageBase64)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid image_base64: %w", err))
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		pictureID, err := b.setGroupPhoto(ctx, groupJID, avatar)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"picture_id": pictureID})
 	})
 
 	mux.HandleFunc("POST /block", func(w http.ResponseWriter, r *http.Request) {

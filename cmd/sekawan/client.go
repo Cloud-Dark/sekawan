@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -456,6 +457,76 @@ func cmdGroupParticipants(args []string) error {
 	var raw json.RawMessage
 	body := map[string]any{"group": *group, "action": *action, "phones": splitList(*phones)}
 	if err := api(http.MethodPost, "/groups/participants", body, &raw); err != nil {
+		return err
+	}
+	return printJSON(&raw)
+}
+
+func cmdGroupPhotoGet(args []string) error {
+	fs := flag.NewFlagSet("group-photo-get", flag.ExitOnError)
+	group := fs.String("group", "", "group JID or part of its name (see `sekawan groups`)")
+	out := fs.String("out", "", "file to write the JPEG photo to")
+	_ = fs.Parse(args)
+	if *group == "" || *out == "" {
+		return errors.New("usage: sekawan group-photo-get --group <jid|name> --out <file.jpg>")
+	}
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	token, err := loadOrCreateToken()
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodGet, "http://"+listenAddr()+"/groups/photo?group="+url.QueryEscape(*group), nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Sekawan-Token", token)
+	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode >= 300 {
+		var e apiError
+		if json.Unmarshal(data, &e) == nil && e.Error != "" {
+			return errors.New(e.Error)
+		}
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, bytes.TrimSpace(data))
+	}
+	if err := os.WriteFile(*out, data, 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("saved %d bytes to %s\n", len(data), *out)
+	return nil
+}
+
+func cmdGroupPhotoSet(args []string) error {
+	fs := flag.NewFlagSet("group-photo-set", flag.ExitOnError)
+	group := fs.String("group", "", "group JID or part of its name (see `sekawan groups`)")
+	file := fs.String("file", "", "JPEG image file to upload as the new group photo")
+	remove := fs.Bool("remove", false, "remove the current group photo instead of setting one")
+	_ = fs.Parse(args)
+	if *group == "" || (*file == "" && !*remove) {
+		return errors.New("usage: sekawan group-photo-set --group <jid|name> --file <photo.jpg> | --remove")
+	}
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	body := map[string]any{"group": *group, "remove": *remove}
+	if !*remove {
+		data, err := os.ReadFile(*file)
+		if err != nil {
+			return err
+		}
+		body["image_base64"] = base64.StdEncoding.EncodeToString(data)
+	}
+	var raw json.RawMessage
+	if err := api(http.MethodPost, "/groups/photo", body, &raw); err != nil {
 		return err
 	}
 	return printJSON(&raw)

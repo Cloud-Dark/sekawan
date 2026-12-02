@@ -44,6 +44,7 @@ Messaging:
   check <phone> [phone...]            Check whether numbers are on WhatsApp
 
 Group & contact management:
+  group-members --group <jid|name>    List a group's participants (jid, phone, admin)
   group-participants --group <jid|name> --action add|remove|promote|demote
                       --phone <num>[,<num>...]
                                       Add, remove, promote or demote group members
@@ -100,6 +101,8 @@ func main() {
 		err = cmdSimpleGet("/groups")
 	case "check":
 		err = cmdCheck(args)
+	case "group-members":
+		err = cmdGroupMembers(args)
 	case "group-participants":
 		err = cmdGroupParticipants(args)
 	case "block":

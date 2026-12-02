@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"go.mau.fi/whatsmeow/types"
 )
 
 func cmdServe(args []string) error {
@@ -259,6 +261,44 @@ func (b *bridge) routes(token string, stop chan<- struct{}) http.Handler {
 		out := make([]group, 0, len(groups))
 		for _, g := range groups {
 			out = append(out, group{JID: g.JID.String(), Name: g.Name, Participants: len(g.Participants)})
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+
+	mux.HandleFunc("GET /groups/participants", func(w http.ResponseWriter, r *http.Request) {
+		groupJID, err := b.resolveChat(r.URL.Query().Get("group"))
+		if err != nil {
+			writeErr(w, http.StatusNotFound, err)
+			return
+		}
+		cli := b.cli()
+		if !cli.IsConnected() || cli.Store.ID == nil {
+			writeErr(w, http.StatusConflict, errors.New("not connected"))
+			return
+		}
+		jid, err := types.ParseJID(groupJID)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		info, err := cli.GetGroupInfo(r.Context(), jid)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err)
+			return
+		}
+		type participant struct {
+			JID          string `json:"jid"`
+			PhoneNumber  string `json:"phone_number,omitempty"`
+			IsAdmin      bool   `json:"is_admin"`
+			IsSuperAdmin bool   `json:"is_super_admin"`
+		}
+		out := make([]participant, 0, len(info.Participants))
+		for _, p := range info.Participants {
+			phone := ""
+			if !p.PhoneNumber.IsEmpty() {
+				phone = p.PhoneNumber.String()
+			}
+			out = append(out, participant{JID: p.JID.String(), PhoneNumber: phone, IsAdmin: p.IsAdmin, IsSuperAdmin: p.IsSuperAdmin})
 		}
 		writeJSON(w, http.StatusOK, out)
 	})

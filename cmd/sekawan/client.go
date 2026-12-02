@@ -424,6 +424,23 @@ func cmdCheck(args []string) error {
 	return printJSON(&raw)
 }
 
+func cmdGroupMembers(args []string) error {
+	fs := flag.NewFlagSet("group-members", flag.ExitOnError)
+	group := fs.String("group", "", "group JID or part of its name (see `sekawan groups`)")
+	_ = fs.Parse(args)
+	if *group == "" {
+		return errors.New("usage: sekawan group-members --group <jid|name>")
+	}
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	if err := api(http.MethodGet, "/groups/participants?group="+url.QueryEscape(*group), nil, &raw); err != nil {
+		return err
+	}
+	return printJSON(&raw)
+}
+
 func cmdGroupParticipants(args []string) error {
 	fs := flag.NewFlagSet("group-participants", flag.ExitOnError)
 	group := fs.String("group", "", "group JID or part of its name (see `sekawan groups`)")

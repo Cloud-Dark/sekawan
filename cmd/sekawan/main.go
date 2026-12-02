@@ -31,6 +31,9 @@ Session:
 
 Messaging:
   send --to <phone|jid> --text "..."   Send a text message
+  send --to <phone|jid> --file <path> [--text "caption"]
+                                      Send an attachment (image, video, audio,
+                                      PDF/document); --text becomes its caption
   send --reply-to <id> --text "..."   Reply to a stored message (quoted, same chat)
   chats [--since today] [--groups]    Recent chats from the local message log
   messages [--chat name|phone|jid] [--since today] [--until ...] [--search text]

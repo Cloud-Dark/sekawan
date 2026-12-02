@@ -129,16 +129,33 @@ func (b *bridge) routes(token string, stop chan<- struct{}) http.Handler {
 
 	mux.HandleFunc("POST /send", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			To      string `json:"to"`
-			Text    string `json:"text"`
-			ReplyTo int64  `json:"reply_to"`
+			To         string `json:"to"`
+			Text       string `json:"text"`
+			ReplyTo    int64  `json:"reply_to"`
+			FileName   string `json:"file_name"`
+			Mimetype   string `json:"mimetype"`
+			DataBase64 string `json:"data_base64"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
+		if req.DataBase64 != "" {
+			data, err := base64.StdEncoding.DecodeString(req.DataBase64)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, fmt.Errorf("data_base64: %w", err))
+				return
+			}
+			m, err := b.sendMedia(ctx, req.To, data, req.FileName, req.Mimetype, req.Text, req.ReplyTo)
+			if err != nil {
+				writeErr(w, http.StatusBadGateway, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, m)
+			return
+		}
 		m, err := b.sendText(ctx, req.To, req.Text, req.ReplyTo)
 		if err != nil {
 			writeErr(w, http.StatusBadGateway, err)

@@ -8,10 +8,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"time"
 )
@@ -245,17 +247,31 @@ func cmdLogout(args []string) error {
 func cmdSend(args []string) error {
 	fs := flag.NewFlagSet("send", flag.ExitOnError)
 	to := fs.String("to", "", "phone number (international format) or JID")
-	text := fs.String("text", "", "message text")
+	text := fs.String("text", "", "message text, or the caption when --file is set")
+	file := fs.String("file", "", "file to send as an attachment (image, video, audio, PDF, ...); --text becomes its caption")
 	replyTo := fs.Int64("reply-to", 0, "quote this message id (from messages); --to defaults to its chat")
 	_ = fs.Parse(args)
-	if (*to == "" && *replyTo == 0) || *text == "" {
-		return errors.New("usage: sekawan send --to <phone|jid> --text \"...\"  or  sekawan send --reply-to <id> --text \"...\"")
+	if (*to == "" && *replyTo == 0) || (*text == "" && *file == "") {
+		return errors.New("usage: sekawan send --to <phone|jid> --text \"...\" [--file <path>]  or  sekawan send --reply-to <id> --text \"...\" [--file <path>]")
 	}
 	if err := ensureDaemon(); err != nil {
 		return err
 	}
-	var raw json.RawMessage
 	body := map[string]any{"to": *to, "text": *text, "reply_to": *replyTo}
+	if *file != "" {
+		data, err := os.ReadFile(*file)
+		if err != nil {
+			return err
+		}
+		mimetype := mime.TypeByExtension(filepath.Ext(*file))
+		if mimetype == "" {
+			mimetype = "application/octet-stream"
+		}
+		body["file_name"] = filepath.Base(*file)
+		body["mimetype"] = mimetype
+		body["data_base64"] = base64.StdEncoding.EncodeToString(data)
+	}
+	var raw json.RawMessage
 	if err := api(http.MethodPost, "/send", body, &raw); err != nil {
 		return err
 	}

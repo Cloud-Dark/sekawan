@@ -419,18 +419,15 @@ func (b *bridge) postWebhook(m *Message) {
 	}
 }
 
-// sendText sends a text message and records it in the local log. When
-// replyTo is a local message id, the text quotes that message and "to" may be
-// empty (the quoted message's chat is used).
-func (b *bridge) sendText(ctx context.Context, to, text string, replyTo int64) (*Message, error) {
-	if strings.TrimSpace(text) == "" {
-		return nil, errors.New("text is empty")
-	}
+// resolveTarget resolves the recipient and, when replyTo is a local message
+// id, the quoted message whose context should be attached. "to" may be
+// empty when replyTo is set; the quoted message's chat is used instead.
+func (b *bridge) resolveTarget(to string, replyTo int64) (types.JID, *Message, error) {
 	var quoted *Message
 	if replyTo > 0 {
 		var err error
 		if quoted, err = b.msgs.Get(replyTo); err != nil {
-			return nil, fmt.Errorf("reply-to message %d: %w", replyTo, err)
+			return types.JID{}, nil, fmt.Errorf("reply-to message %d: %w", replyTo, err)
 		}
 		if strings.TrimSpace(to) == "" {
 			to = quoted.Chat
@@ -438,10 +435,24 @@ func (b *bridge) sendText(ctx context.Context, to, text string, replyTo int64) (
 	}
 	jid, err := parseRecipient(to)
 	if err != nil {
-		return nil, err
+		return types.JID{}, nil, err
 	}
 	if quoted != nil && quoted.Chat != jid.String() {
-		return nil, fmt.Errorf("reply-to message %d belongs to chat %s, not %s", replyTo, quoted.Chat, jid)
+		return types.JID{}, nil, fmt.Errorf("reply-to message %d belongs to chat %s, not %s", replyTo, quoted.Chat, jid)
+	}
+	return jid, quoted, nil
+}
+
+// sendText sends a text message and records it in the local log. When
+// replyTo is a local message id, the text quotes that message and "to" may be
+// empty (the quoted message's chat is used).
+func (b *bridge) sendText(ctx context.Context, to, text string, replyTo int64) (*Message, error) {
+	if strings.TrimSpace(text) == "" {
+		return nil, errors.New("text is empty")
+	}
+	jid, quoted, err := b.resolveTarget(to, replyTo)
+	if err != nil {
+		return nil, err
 	}
 	cli := b.cli()
 	if cli.Store.ID == nil {
@@ -470,6 +481,123 @@ func (b *bridge) sendText(ctx context.Context, to, text string, replyTo int64) (
 		Type:      "text",
 		Text:      text,
 		Timestamp: resp.Timestamp,
+		Source:    "sent",
+	}
+	if m.IsGroup {
+		m.ChatName = b.groupName(m.Chat)
+	}
+	if _, err := b.msgs.Insert(m); err != nil {
+		log.Printf("store sent message: %v", err)
+	}
+	return m, nil
+}
+
+// mediaKindFor classifies a mimetype into the message type it should be
+// sent as and the whatsmeow MediaType used to encrypt and upload it.
+// Anything that isn't image/video/audio is sent as a generic document, which
+// WhatsApp can render for any file type (PDF included).
+func mediaKindFor(mimetype string) (string, whatsmeow.MediaType) {
+	base := strings.ToLower(strings.TrimSpace(strings.SplitN(mimetype, ";", 2)[0]))
+	switch {
+	case strings.HasPrefix(base, "image/"):
+		return "image", whatsmeow.MediaImage
+	case strings.HasPrefix(base, "video/"):
+		return "video", whatsmeow.MediaVideo
+	case strings.HasPrefix(base, "audio/"):
+		return "audio", whatsmeow.MediaAudio
+	default:
+		return "document", whatsmeow.MediaDocument
+	}
+}
+
+func optionalString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return proto.String(s)
+}
+
+// sendMedia uploads data to WhatsApp's media servers and sends it as an
+// image, video, audio or generic document message (chosen from mimetype),
+// with an optional caption, and records it in the local log. When replyTo is
+// a local message id, the message quotes it and "to" may be empty (the
+// quoted message's chat is used).
+func (b *bridge) sendMedia(ctx context.Context, to string, data []byte, fileName, mimetype, caption string, replyTo int64) (*Message, error) {
+	if len(data) == 0 {
+		return nil, errors.New("file is empty")
+	}
+	jid, quoted, err := b.resolveTarget(to, replyTo)
+	if err != nil {
+		return nil, err
+	}
+	cli := b.cli()
+	if cli.Store.ID == nil {
+		return nil, errors.New("not logged in")
+	}
+	if !cli.IsConnected() {
+		return nil, errors.New("not connected to WhatsApp yet; check status")
+	}
+	if mimetype == "" {
+		mimetype = "application/octet-stream"
+	}
+	kind, appInfo := mediaKindFor(mimetype)
+	resp, err := cli.Upload(ctx, data, appInfo)
+	if err != nil {
+		return nil, fmt.Errorf("upload media: %w", err)
+	}
+	var ctxInfo *waE2E.ContextInfo
+	if quoted != nil {
+		ctxInfo = quoteContext(quoted, cli.Store.ID.ToNonAD().String())
+	}
+	out := &waE2E.Message{}
+	switch kind {
+	case "image":
+		out.ImageMessage = &waE2E.ImageMessage{
+			Caption: optionalString(caption), Mimetype: proto.String(mimetype),
+			URL: &resp.URL, DirectPath: &resp.DirectPath, MediaKey: resp.MediaKey,
+			FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256, FileLength: &resp.FileLength,
+			ContextInfo: ctxInfo,
+		}
+	case "video":
+		out.VideoMessage = &waE2E.VideoMessage{
+			Caption: optionalString(caption), Mimetype: proto.String(mimetype),
+			URL: &resp.URL, DirectPath: &resp.DirectPath, MediaKey: resp.MediaKey,
+			FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256, FileLength: &resp.FileLength,
+			ContextInfo: ctxInfo,
+		}
+	case "audio":
+		out.AudioMessage = &waE2E.AudioMessage{
+			Mimetype: proto.String(mimetype),
+			URL:      &resp.URL, DirectPath: &resp.DirectPath, MediaKey: resp.MediaKey,
+			FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256, FileLength: &resp.FileLength,
+			ContextInfo: ctxInfo,
+		}
+	default:
+		out.DocumentMessage = &waE2E.DocumentMessage{
+			Caption: optionalString(caption), Mimetype: proto.String(mimetype), FileName: proto.String(fileName),
+			URL: &resp.URL, DirectPath: &resp.DirectPath, MediaKey: resp.MediaKey,
+			FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256, FileLength: &resp.FileLength,
+			ContextInfo: ctxInfo,
+		}
+	}
+	sendResp, err := cli.SendMessage(ctx, jid, out)
+	if err != nil {
+		return nil, err
+	}
+	text := caption
+	if text == "" {
+		text = fileName
+	}
+	m := &Message{
+		MessageID: sendResp.ID,
+		Chat:      jid.String(),
+		Sender:    cli.Store.ID.ToNonAD().String(),
+		FromMe:    true,
+		IsGroup:   jid.Server == types.GroupServer,
+		Type:      kind,
+		Text:      text,
+		Mimetype:  mimetype,
+		Timestamp: sendResp.Timestamp,
 		Source:    "sent",
 	}
 	if m.IsGroup {

@@ -480,6 +480,67 @@ func (b *bridge) sendText(ctx context.Context, to, text string, replyTo int64) (
 	return m, nil
 }
 
+// updateGroupParticipants adds, removes, promotes or demotes members of a
+// group. action is one of "add", "remove", "promote", "demote". group must
+// already be a resolved JID (see bridge.resolveChat).
+func (b *bridge) updateGroupParticipants(ctx context.Context, group, action string, phones []string) ([]types.GroupParticipant, error) {
+	cli := b.cli()
+	if cli.Store.ID == nil {
+		return nil, errors.New("not logged in")
+	}
+	if !cli.IsConnected() {
+		return nil, errors.New("not connected to WhatsApp yet; check status")
+	}
+	groupJID, err := types.ParseJID(group)
+	if err != nil {
+		return nil, fmt.Errorf("invalid group jid %q: %w", group, err)
+	}
+	var change whatsmeow.ParticipantChange
+	switch action {
+	case "add":
+		change = whatsmeow.ParticipantChangeAdd
+	case "remove":
+		change = whatsmeow.ParticipantChangeRemove
+	case "promote":
+		change = whatsmeow.ParticipantChangePromote
+	case "demote":
+		change = whatsmeow.ParticipantChangeDemote
+	default:
+		return nil, fmt.Errorf("action must be add, remove, promote or demote, got %q", action)
+	}
+	if len(phones) == 0 {
+		return nil, errors.New("no phone numbers given")
+	}
+	jids := make([]types.JID, 0, len(phones))
+	for _, p := range phones {
+		jid, err := parseRecipient(p)
+		if err != nil {
+			return nil, fmt.Errorf("participant %q: %w", p, err)
+		}
+		jids = append(jids, jid)
+	}
+	return cli.UpdateGroupParticipants(ctx, groupJID, jids, change)
+}
+
+// setBlocked blocks or unblocks a contact account-wide. WhatsApp has no
+// per-group ban: removing someone from one group is updateGroupParticipants
+// with action "remove"; this blocks the account everywhere.
+func (b *bridge) setBlocked(ctx context.Context, phone string, blocked bool) (*types.Blocklist, error) {
+	cli := b.cli()
+	if cli.Store.ID == nil {
+		return nil, errors.New("not logged in")
+	}
+	jid, err := parseRecipient(phone)
+	if err != nil {
+		return nil, err
+	}
+	action := events.BlocklistChangeActionUnblock
+	if blocked {
+		action = events.BlocklistChangeActionBlock
+	}
+	return cli.UpdateBlocklist(ctx, jid, action, "")
+}
+
 // quoteContext builds the ContextInfo that makes a message a reply to q.
 func quoteContext(q *Message, self string) *waE2E.ContextInfo {
 	participant := q.Sender

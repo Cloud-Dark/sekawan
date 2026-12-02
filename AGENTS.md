@@ -140,6 +140,8 @@ with code 2 — then follow "When whatsmeow changes its API" below.
 | Send to a group | `sekawan send --to 1203630xxxx@g.us --text "..."` (JID from `groups`) |
 | Reply quoting a message | `sekawan send --reply-to <id> --text "..."` (same chat; `--to` optional) |
 | Groups | `sekawan groups` |
+| Add, remove, promote or demote group members | `sekawan group-participants --group <jid|name> --action add|remove|promote|demote --phone <num>[,<num>...]` |
+| Block / unblock a contact (account-wide, not per-group) | `sekawan block --phone <num>` / `sekawan unblock --phone <num>` |
 | Contacts | `sekawan contacts` |
 | Is a number on WhatsApp? | `sekawan check 6281234567890 6289876543210` |
 | Unlink this device | `sekawan logout` |

@@ -263,6 +263,50 @@ func (b *bridge) routes(token string, stop chan<- struct{}) http.Handler {
 		writeJSON(w, http.StatusOK, out)
 	})
 
+	mux.HandleFunc("POST /groups/participants", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Group  string   `json:"group"`
+			Action string   `json:"action"`
+			Phones []string `json:"phones"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		groupJID, err := b.resolveChat(req.Group)
+		if err != nil {
+			writeErr(w, http.StatusNotFound, err)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		res, err := b.updateGroupParticipants(ctx, groupJID, req.Action, req.Phones)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("POST /block", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Phone   string `json:"phone"`
+			Blocked bool   `json:"blocked"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		res, err := b.setBlocked(ctx, req.Phone, req.Blocked)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
 	mux.HandleFunc("POST /check", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Phones []string `json:"phones"`

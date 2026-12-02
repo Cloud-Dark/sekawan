@@ -424,6 +424,47 @@ func cmdCheck(args []string) error {
 	return printJSON(&raw)
 }
 
+func cmdGroupParticipants(args []string) error {
+	fs := flag.NewFlagSet("group-participants", flag.ExitOnError)
+	group := fs.String("group", "", "group JID or part of its name (see `sekawan groups`)")
+	action := fs.String("action", "", "add, remove, promote or demote")
+	phones := fs.String("phone", "", "comma-separated phone numbers (international format) or JIDs")
+	_ = fs.Parse(args)
+	if *group == "" || *action == "" || *phones == "" {
+		return errors.New("usage: sekawan group-participants --group <jid|name> --action add|remove|promote|demote --phone <num>[,<num>...]")
+	}
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	body := map[string]any{"group": *group, "action": *action, "phones": splitList(*phones)}
+	if err := api(http.MethodPost, "/groups/participants", body, &raw); err != nil {
+		return err
+	}
+	return printJSON(&raw)
+}
+
+func cmdBlock(blocked bool, args []string) error {
+	name := "block"
+	if !blocked {
+		name = "unblock"
+	}
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	phone := fs.String("phone", "", "phone number (international format) or JID")
+	_ = fs.Parse(args)
+	if *phone == "" {
+		return fmt.Errorf("usage: sekawan %s --phone <num>", name)
+	}
+	if err := ensureDaemon(); err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	if err := api(http.MethodPost, "/block", map[string]any{"phone": *phone, "blocked": blocked}, &raw); err != nil {
+		return err
+	}
+	return printJSON(&raw)
+}
+
 func cmdMedia(args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: sekawan media <message id>   (downloads the media and prints media_path)")

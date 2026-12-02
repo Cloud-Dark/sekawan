@@ -20,6 +20,8 @@ the CLI is a thin client of the same routes.
 | GET | `/resolve` | `chat` | `{chat, name}` for a number, JID or name; error lists candidates when ambiguous |
 | GET | `/contacts` | | `[{jid, full_name, first_name, push_name, business_name}]` |
 | GET | `/groups` | | `[{jid, name, participants}]` |
+| POST | `/groups/participants` | `{"group":"<jid or name>","action":"add|remove|promote|demote","phones":["62812...", ...]}` | the updated participant list |
+| POST | `/block` | `{"phone":"62812...","blocked":true}` | the updated blocklist |
 | POST | `/check` | `{"phones":["62812..."]}` | whatsmeow `IsOnWhatsApp` results |
 | POST | `/shutdown` | | `{"ok":true}`, then the daemon exits |
 

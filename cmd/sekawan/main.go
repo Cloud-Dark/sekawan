@@ -43,6 +43,13 @@ Messaging:
   groups                              Groups this account has joined
   check <phone> [phone...]            Check whether numbers are on WhatsApp
 
+Group & contact management:
+  group-participants --group <jid|name> --action add|remove|promote|demote
+                      --phone <num>[,<num>...]
+                                      Add, remove, promote or demote group members
+  block --phone <num>                 Block a contact (account-wide)
+  unblock --phone <num>               Unblock a contact
+
 Time formats for --since/--until: today, yesterday, week, month, 24h, 7d,
 2026-12-01 (whole day), RFC 3339, or Unix seconds.
 
@@ -93,6 +100,12 @@ func main() {
 		err = cmdSimpleGet("/groups")
 	case "check":
 		err = cmdCheck(args)
+	case "group-participants":
+		err = cmdGroupParticipants(args)
+	case "block":
+		err = cmdBlock(true, args)
+	case "unblock":
+		err = cmdBlock(false, args)
 	case "version", "--version", "-v":
 		fmt.Println(versionString())
 	case "help", "--help", "-h":

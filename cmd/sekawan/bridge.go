@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -520,6 +521,58 @@ func (b *bridge) updateGroupParticipants(ctx context.Context, group, action stri
 		jids = append(jids, jid)
 	}
 	return cli.UpdateGroupParticipants(ctx, groupJID, jids, change)
+}
+
+// getGroupPhoto downloads the current group picture. group must already be
+// a resolved JID (see bridge.resolveChat). Returns nil bytes if the group
+// has no photo set.
+func (b *bridge) getGroupPhoto(ctx context.Context, group string) ([]byte, error) {
+	cli := b.cli()
+	if cli.Store.ID == nil {
+		return nil, errors.New("not logged in")
+	}
+	groupJID, err := types.ParseJID(group)
+	if err != nil {
+		return nil, fmt.Errorf("invalid group jid %q: %w", group, err)
+	}
+	info, err := cli.GetProfilePictureInfo(ctx, groupJID, nil)
+	if err != nil {
+		return nil, err
+	}
+	if info == nil {
+		return nil, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, info.URL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("download group photo: HTTP %d", resp.StatusCode)
+	}
+	return io.ReadAll(resp.Body)
+}
+
+// setGroupPhoto updates the group picture. group must already be a
+// resolved JID (see bridge.resolveChat). avatar must be a JPEG image; pass
+// nil to remove the current photo.
+func (b *bridge) setGroupPhoto(ctx context.Context, group string, avatar []byte) (string, error) {
+	cli := b.cli()
+	if cli.Store.ID == nil {
+		return "", errors.New("not logged in")
+	}
+	if !cli.IsConnected() {
+		return "", errors.New("not connected to WhatsApp yet; check status")
+	}
+	groupJID, err := types.ParseJID(group)
+	if err != nil {
+		return "", fmt.Errorf("invalid group jid %q: %w", group, err)
+	}
+	return cli.SetGroupPhoto(ctx, groupJID, avatar)
 }
 
 // setBlocked blocks or unblocks a contact account-wide. WhatsApp has no

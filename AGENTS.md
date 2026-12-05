@@ -202,6 +202,7 @@ The full HTTP API (for MCP servers or other tools) is in `docs/api.md`.
 | `sekawan-summarize-group <group> [period]` | Summary of one group, e.g. `Keluarga hari-ini` or `Keluarga:kemarin` |
 | `sekawan-summarize-chat <name/number> [period]` | Summary of one personal chat |
 | `sekawan-search <keyword> [in <chat>] [period]` | Search messages |
+| `sekawan-send <name/number/group> <message>` | Send a message or file verbatim; the command is the approval |
 | `sekawan-reply <name/number> [instruction]` | Draft a reply, send only after approval |
 | `sekawan-analyze-image <chat> [instruction]` | Analyse received images, reply only after approval |
 | `sekawan-autoreply setup\|once\|run\|list\|pause <rule>` | Auto-reply rules for text or images (allowlist, rate limit, approve mode) |

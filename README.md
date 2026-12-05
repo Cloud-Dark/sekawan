@@ -61,6 +61,7 @@ Folder [`skills/`](skills) berisi skill siap pasang:
 | `/sekawan-summarize-group <nama grup> [periode]` | Rangkuman satu grup, mis. `Keluarga hari-ini` atau `Keluarga:kemarin` |
 | `/sekawan-summarize-chat <nama/nomor> [periode]` | Rangkuman satu chat pribadi |
 | `/sekawan-search <kata> [in <chat>] [periode]` | Cari pesan |
+| `/sekawan-send <nama/nomor/grup> <pesan>` | Kirim pesan (atau file) langsung, persis seperti yang ditulis |
 | `/sekawan-reply <nama/nomor> [instruksi]` | Buat draf balasan, kirim setelah disetujui |
 | `/sekawan-analyze-image <chat> [instruksi]` | Analisa gambar yang dikirim (foto tugas, struk, screenshot), balas setelah disetujui |
 | `/sekawan-autoreply setup\|once\|run\|list\|pause <aturan>` | Balas otomatis teks/gambar per aturan: allowlist, batas per jam, mode approve |
